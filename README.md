@@ -401,6 +401,10 @@ AI tests use a scripted fake server (OpenAI-compatible and Anthropic), so they a
 
 npm is not used. pnpm is configured in [`pnpm-workspace.yaml`](pnpm-workspace.yaml) to block dependency install scripts and to skip package versions published less than 3 days ago. CI actions are pinned to commit SHAs.
 
+## Support
+
+meshcode is free and has no ads. If it is useful to you, a donation on the [itch.io page](https://llwaitoll.itch.io/meshcode) helps keep it going.
+
 ## License
 
 - Code: [MIT](LICENSE).

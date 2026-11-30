@@ -401,6 +401,10 @@ Los tests de IA usan un servidor simulado con respuestas guionizadas (compatible
 
 No se usa npm. pnpm está configurado en [`pnpm-workspace.yaml`](pnpm-workspace.yaml) para bloquear los scripts de instalación de las dependencias y para ignorar versiones publicadas hace menos de 3 días. Las actions de CI están fijadas por SHA de commit.
 
+## Apoya el proyecto
+
+meshcode es gratis y sin anuncios. Si te resulta útil, una donación en la [página de itch.io](https://llwaitoll.itch.io/meshcode) ayuda a seguir desarrollándolo.
+
 ## Licencia
 
 - Código: [MIT](LICENSE).
