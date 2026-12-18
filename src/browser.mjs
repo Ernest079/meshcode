@@ -11,9 +11,10 @@ import { generate, refine } from './core/llm.js';
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 // three's exports map hides package.json; resolve the CJS build and walk up.
 const THREE_DIR = path.resolve(createRequire(import.meta.url).resolve('three'), '../..');
+const SVGCANVAS_DIR = path.resolve(createRequire(import.meta.url).resolve('svgcanvas'), '../..'); // main is dist/svgcanvas.js
 
 const PAGE = `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><script type="importmap">
-{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}
+{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/","svgcanvas":"/svgcanvas/dist/svgcanvas.esm.js"}}
 </script>`;
 
 /** @type {Record<string, string>} */
@@ -79,7 +80,7 @@ export async function launchChrome() {
  */
 export async function withPage(extraRoots, fn) {
   const browser = await launchChrome();
-  const server = await serve({ three: THREE_DIR, meshcode: SRC_DIR, ...extraRoots });
+  const server = await serve({ three: THREE_DIR, svgcanvas: SVGCANVAS_DIR, meshcode: SRC_DIR, ...extraRoots });
   const context = await browser.newContext();
   try {
     await context.addInitScript(() => {
@@ -175,20 +176,42 @@ export async function decompileFile(glbPath, outPath) {
 /**
  * Render 2D source (canvas module, SVG or HTML) in Chrome and encode it.
  * @param {string} input source file @param {'image/png' | 'image/jpeg' | 'image/webp'} type @param {number} [quality] @param {string} [clip]
+ * @param {number} [scale] whole-number export multiplier (canvas modules)
  */
-export async function buildImageFile(input, type, quality = 0.92, clip = undefined) {
+export async function buildImageFile(input, type, quality = 0.92, clip = undefined, scale = 1) {
   const code = await readFile(input, 'utf8');
-  const r = await withPage({}, (page) => page.evaluate(async ({ code, type, quality, clip }) => {
+  const r = await withPage({}, (page) => page.evaluate(async ({ code, type, quality, clip, scale }) => {
     const img = await import('/meshcode/core/image.js');
-    const out = await img.renderImage(code, { clip });
+    const out = await img.renderImage(code, { clip, scale });
     return {
       b64: globalThis.__toB64(await img.encodeImage(out.canvas, type, quality)),
       meta: { kind: out.kind, width: out.width, height: out.height, frames: out.frames, columns: out.columns,
-        fps: out.fps, duration: out.duration, clip: out.clip, clips: out.clips,
+        fps: out.fps, duration: out.duration, clip: out.clip, clips: out.clips, scale: out.scale,
         sheetWidth: out.canvas.width, sheetHeight: out.canvas.height, coverage: img.coverage(out.canvas) },
     };
-  }, { code, type, quality, clip }));
+  }, { code, type, quality, clip, scale }));
   return { bytes: Buffer.from(r.b64, 'base64'), meta: r.meta };
+}
+
+/**
+ * Render a 2D canvas module as vector SVG (the whole sheet when it has several frames).
+ * @param {string} input source file @param {string} [clip]
+ * @returns {Promise<{ svg: string, meta: { width: number, height: number, frames: number, paths: number, gradients: number, images: number, shadows: number } }>}
+ */
+export async function buildSvgFile(input, clip = undefined) {
+  const code = await readFile(input, 'utf8');
+  return withPage({}, (page) => page.evaluate(async ({ code, clip }) => {
+    const { loadImageSource } = await import('/meshcode/core/image.js');
+    const { svgSheet } = await import('/meshcode/core/svg2d.js');
+    const src = await loadImageSource(code);
+    const svg = await svgSheet(src, clip);
+    const count = (/** @type {RegExp} */ re) => (svg.match(re) ?? []).length;
+    return {
+      svg,
+      meta: { width: src.width, height: src.height, frames: src.getClip(clip).frames, paths: count(/<path\b/g),
+        gradients: count(/<(linear|radial)Gradient\b/g), images: count(/<image\b/g), shadows: count(/<feDropShadow\b/g) },
+    };
+  }, { code, clip }));
 }
 
 /**

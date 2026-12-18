@@ -11,3 +11,6 @@ bench/results/frames
 bench/game/public/real
 bench/real/build
 bench/results/run/raw
+web/public/THIRD_PARTY_LICENSES.runtime.md
+research_notes/
+reports/

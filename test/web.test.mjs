@@ -146,6 +146,17 @@ test('2D mode: example renders, exports PNG at sheet size, SVG source exports as
   assert.equal(png.suggestedFilename(), 'spritesheet.png');
   const bytes = await readFile(/** @type {string} */ (await png.path()));
   assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [512, 64]);
+  await p.selectOption('#format', 'png@2');
+  const [png2] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
+  assert.equal(png2.suggestedFilename(), 'spritesheet@2x.png');
+  const bytes2 = await readFile(/** @type {string} */ (await png2.path()));
+  assert.deepEqual([bytes2.readUInt32BE(16), bytes2.readUInt32BE(20)], [1024, 128]);
+  await p.selectOption('#format', 'svg'); // canvas module → vector SVG; this pixel art stays crisp
+  const [vec] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
+  assert.equal(vec.suggestedFilename(), 'spritesheet.svg');
+  const vecText = await readFile(/** @type {string} */ (await vec.path()), 'utf8');
+  assert.match(vecText, /^<svg[^>]* width="512" height="64"/);
+  assert.match(vecText, /image-rendering: pixelated/);
 
   await p.selectOption('#examples', 'icons');
   await p.waitForFunction(() => document.querySelector('[data-stat="kind"]')?.textContent === 'svg', null, { timeout: 20000 });

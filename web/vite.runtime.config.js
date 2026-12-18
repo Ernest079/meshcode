@@ -8,6 +8,8 @@ export default defineConfig({
     lib: { entry: 'web/runtime/main.js', formats: ['es'], fileName: () => 'runtime.js' },
     outDir: 'web/public',
     emptyOutDir: false,
+    // Lands in web/public, so the app build copies it to dist/ next to runtime.js.
+    license: { fileName: 'THIRD_PARTY_LICENSES.runtime.md' },
     // Lib mode keeps whitespace in ES output even with build.minify; ask rolldown for full minification.
     rolldownOptions: { output: { minify: true } },
   },

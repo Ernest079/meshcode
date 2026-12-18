@@ -1,11 +1,11 @@
 // 2D: code → PNG / JPG / WebP. Every 2D example must render at its declared size and not be empty.
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildImageFile } from '../src/browser.mjs';
+import { buildImageFile, buildSvgFile, withPage } from '../src/browser.mjs';
 import { detectKind } from '../src/core/image.js';
 import { ease, rig } from '../src/core/rig2d.js';
 
@@ -45,6 +45,95 @@ test('sprite sheets: frames laid out by columns', async () => {
   assert.deepEqual(pngSize(bytes), [20, 24]); // 2 columns × 3 rows
   assert.equal(meta.frames, 5);
 });
+
+test('export scale: frames drawn at N× in the same logical coordinates; bad scales rejected', async () => {
+  const file = await tmpFile('scaled.js', `export const size = [10, 8]; export const frames = 3; export const columns = 2;
+    export default (ctx, { width, height }) => { ctx.fillStyle = '#f00'; ctx.fillRect(0, 0, width / 2, height); };`);
+  const one = await buildImageFile(file, 'image/png');
+  const two = await buildImageFile(file, 'image/png', undefined, undefined, 2);
+  assert.deepEqual(pngSize(two.bytes), [40, 32]); // (10 × 2 columns) × 2, (8 × 2 rows) × 2
+  assert.equal(two.meta.scale, 2);
+  assert.equal(two.meta.coverage, one.meta.coverage); // same drawing, more pixels
+  await assert.rejects(buildImageFile(file, 'image/png', undefined, undefined, 1.5), /whole number from 1 to 8/);
+});
+
+test('tex: seeded, stays on what is drawn, same look at 2×', async () => {
+  const file = await tmpFile('paper.js', `export const size = [64, 32];
+    export default (ctx, { width, height, tex }) => {
+      ctx.fillStyle = '#e2be82';
+      ctx.fillRect(0, 0, width / 2, height); // left half only
+      tex.grain(ctx, 0, 0, width, height, { seed: 3, amount: 0.3 });
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, width / 2, height); ctx.clip();
+      tex.mottle(ctx, 0, 0, width, height, { seed: 4, count: 6, color: 'rgba(120, 70, 20, 0.4)' });
+      tex.fibers(ctx, 0, 0, width, height, { seed: 5, count: 30 });
+      ctx.restore();
+      const r = tex.rng(9);
+      if (r() !== tex.rng(9)()) throw new Error('rng is not seeded');
+    };`);
+  const a = await buildImageFile(file, 'image/png');
+  const b = await buildImageFile(file, 'image/png');
+  assert.ok(a.bytes.equals(b.bytes), 'same seed → same pixels');
+  assert.equal(a.meta.coverage, 0.5); // grain (source-atop) and clipped mottle/fibres never touch the empty half
+  assert.equal((await buildImageFile(file, 'image/png', undefined, undefined, 2)).meta.coverage, 0.5);
+});
+
+/** Share of pixels (0..1) where the SVG export, drawn back onto a canvas, visibly differs from the canvas render. @param {string} code @param {string} svg */
+const svgDiff = (code, svg) => withPage({}, (page) => page.evaluate(async ({ code, svg }) => {
+  const { renderImage } = await import('/meshcode/core/image.js');
+  const ref = (await renderImage(code)).canvas;
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const out = Object.assign(document.createElement('canvas'), { width: ref.width, height: ref.height });
+  const octx = /** @type {CanvasRenderingContext2D} */ (out.getContext('2d'));
+  octx.drawImage(img, 0, 0);
+  const a = /** @type {CanvasRenderingContext2D} */ (ref.getContext('2d')).getImageData(0, 0, ref.width, ref.height).data;
+  const b = octx.getImageData(0, 0, ref.width, ref.height).data;
+  let off = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]), Math.abs(a[i + 3] - b[i + 3])) > 48) off++;
+  }
+  return off / (a.length / 4);
+}, { code, svg }));
+
+test('SVG export: canvas quirks svgcanvas gets wrong come out like the canvas render', async () => {
+  // Each line is a case that used to break: canvas-sized translucent fillRect, clip right after fill,
+  // stroke under a gradient fillStyle, arc under rotate + non-uniform scale, refilling one path,
+  // a glow around a small dot, roundRect under translate, and tex textures.
+  const file = await tmpFile('quirks.js', `export const size = [128, 96];
+    export default (ctx, { width, height, tex }) => {
+      const bg = ctx.createLinearGradient(0, 0, 0, height); bg.addColorStop(0, '#334'); bg.addColorStop(1, '#112');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)'; ctx.fillRect(0, 0, width, height);
+      ctx.save(); ctx.beginPath(); ctx.roundRect(8, 8, 80, 80, 12); ctx.fillStyle = '#8a4ac0'; ctx.fill(); ctx.clip();
+      tex.mottle(ctx, 8, 8, 80, 80, { seed: 2, count: 5, color: 'rgba(120, 255, 180, 0.5)', radius: [8, 20] });
+      tex.fibers(ctx, 8, 8, 80, 80, { seed: 3, count: 40, color: 'rgba(255, 255, 255, 0.4)' });
+      ctx.restore();
+      ctx.fillStyle = bg; ctx.strokeStyle = '#c8b6ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(8, 8, 80, 80, 12); ctx.stroke();
+      ctx.save(); ctx.translate(48, 48); ctx.rotate(0.6); ctx.scale(1, 0.5);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 20); g.addColorStop(0, '#ffca63'); g.addColorStop(1, 'rgba(255, 202, 99, 0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.beginPath(); ctx.arc(24, 72, 10, 0, Math.PI * 2); ctx.fillStyle = '#f00'; ctx.fill(); ctx.fillStyle = 'rgba(0, 0, 255, 0.5)'; ctx.fill();
+      ctx.save(); ctx.shadowColor = '#7ee8b2'; ctx.shadowBlur = 8; ctx.fillStyle = '#7ee8b2';
+      ctx.beginPath(); ctx.arc(76, 20, 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.translate(96, 8); ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(0, 0, 24, 60, 6); ctx.stroke(); ctx.restore();
+    };`);
+  const { svg, meta } = await buildSvgFile(file);
+  assert.match(svg, /^<svg[^>]* width="128" height="96"/);
+  assert.ok(meta.paths > 50 && meta.gradients > 5 && meta.shadows === 1, JSON.stringify(meta));
+  const diff = await svgDiff(await readFile(file, 'utf8'), svg);
+  assert.ok(diff < 0.005, `${(diff * 100).toFixed(2)}% of pixels differ from the canvas render`);
+});
+
+for (const file of readdirSync('examples/2d').filter((f) => f.endsWith('.js'))) {
+  test(`examples/2d/${file} exports to an SVG that looks like its PNG`, async () => {
+    const { svg } = await buildSvgFile(`examples/2d/${file}`);
+    const diff = await svgDiff(await readFile(`examples/2d/${file}`, 'utf8'), svg);
+    assert.ok(diff < 0.01, `${(diff * 100).toFixed(2)}% of pixels differ from the canvas render`);
+  });
+}
 
 test('JPEG and WebP outputs carry the right signatures', async () => {
   const jpg = (await buildImageFile('examples/2d/item-icons.svg', 'image/jpeg')).bytes;

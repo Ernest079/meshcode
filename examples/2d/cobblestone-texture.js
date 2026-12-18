@@ -19,7 +19,10 @@ export default (ctx, { width, height }) => {
   // Distance on a torus: the shorter way around in each axis → seamless edges.
   const wrap = (/** @type {number} */ d, /** @type {number} */ span) => Math.min(Math.abs(d), span - Math.abs(d));
 
-  const img = ctx.createImageData(width, height);
+  // Pixels go on an offscreen canvas, then drawImage: works under export scale and in SVG export.
+  const tile = Object.assign(document.createElement('canvas'), { width, height });
+  const tctx = /** @type {CanvasRenderingContext2D} */ (tile.getContext('2d'));
+  const img = tctx.createImageData(width, height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       let d1 = Infinity, d2 = Infinity, nearest = stones[0];
@@ -41,5 +44,6 @@ export default (ctx, { width, height }) => {
       img.data[i + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
+  tctx.putImageData(img, 0, 0);
+  ctx.drawImage(tile, 0, 0);
 };

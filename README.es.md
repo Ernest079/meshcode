@@ -294,11 +294,17 @@ Cambia a **2D** para convertir código en **PNG / JPG / WebP** (y conservar el S
 
 | Fuente | Contrato |
 |---|---|
-| Canvas (JS) | `export default (ctx, { width, height, frame, frames, t, u, clip, ease, rig }) => { … }` más los opcionales `export const size = [w, h]`, `frames = N` (sprite sheet), `duration`, `columns`, `fps`, `smooth`, `clips = { idle: { duration, fps, loop }, … }` |
+| Canvas (JS) | `export default (ctx, { width, height, frame, frames, t, u, clip, ease, rig, tex }) => { … }` más los opcionales `export const size = [w, h]`, `frames = N` (sprite sheet), `duration`, `columns`, `fps`, `smooth`, `clips = { idle: { duration, fps, loop }, … }` |
 | SVG | markup SVG normal (tamaño desde `width`/`height` o `viewBox`) |
 | HTML + CSS | markup con un bloque `<style>`; el tamaño va en un comentario como `<!-- size: 512x256 -->`. Se renderiza con SVG `foreignObject`: usa fuentes del sistema e imágenes embebidas (`data:`). Funciona en Chromium y Firefox, no en Safari. |
 
 Los módulos canvas con varios frames generan un **sprite sheet** (frames de izquierda a derecha y luego hacia abajo), y la vista previa los reproduce; haz clic en ella para ver el sheet completo. Con `clips`, un mismo módulo guarda varias animaciones (idle, jump…); elige una en la barra de la vista previa y **Export** escribe el sheet de ese clip. `ease` y `rig` son helpers sin estado (easing, resortes, pivotes, retraso de seguimiento), así que la vista en vivo y el sheet horneado dan exactamente las mismas poses.
+
+`tex` añade material sin imports, con semilla para que cada render sea igual: `tex.grain(ctx, x, y, w, h, { seed, amount, cell })` (ruido claro/oscuro sobre lo ya dibujado), `tex.fibers(…, { count, color, length, angle, spread })` (fibras de papel, pliegues de cuero), `tex.mottle(…, { count, color, radius: [min, max] })` (manchas suaves) y `tex.rng(seed)`. Haz `clip` a una forma antes para que la textura quede dentro.
+
+**Exporta a 2× o 4×** (`PNG 2×` en el menú Export, `--scale 2` en la CLI) para pantallas de alta densidad: el módulo sigue dibujando en las coordenadas de su `size` bajo una transformación escalada, así el arte vectorial queda nítido en vez de ampliado. `putImageData` ignora esa transformación: pon los buffers de píxeles en un canvas aparte y usa `drawImage` (ver `cobblestone-texture.js`). Declara `export const smooth = true` en arte vectorial para que la vista previa nunca use zoom de vecino más cercano.
+
+**Exporta como SVG** (`SVG` en el menú Export, `-o salida.svg` en la CLI): el módulo canvas se ejecuta sobre un contexto 2D que escribe elementos SVG en vez de píxeles ([svgcanvas](https://github.com/zenozeng/svgcanvas), con correcciones de meshcode para que el resultado coincida con el render del canvas). Trazados, arcos, gradientes, trazos, recortes, transformaciones, sombras (como filtros SVG), `tex.fibers` y `tex.mottle` quedan vectoriales y editables en Inkscape, Illustrator o Figma; los buffers de píxeles (`tex.grain`, `drawImage` de un canvas) se incrustan como PNG, nítidos si el módulo desactivó el suavizado. Los modos de mezcla (`globalCompositeOperation`) no se exportan: recorta la textura a su forma en vez de depender de `source-atop`.
 
 ## Ejemplos
 
@@ -372,6 +378,8 @@ pnpm meshcode inspect torch.glb                      # mallas, instancias, triá
 pnpm meshcode decompile torch.glb -o torch.js        # GLB → código (+ archivos de textura) y verifica la fidelidad
 pnpm meshcode verify a.glb b.js --min 0.99           # IoU de siluetas + diferencias de materiales entre dos modelos
 pnpm meshcode build examples/2d/adventurer-walk.js -o walk.png   # 2D: la extensión de salida decide PNG / JPG / WebP
+pnpm meshcode build examples/2d/bouncy-slime-rig.js -o slime@2x.webp --scale 2   # 2D a 2× para HiDPI
+pnpm meshcode build examples/2d/bouncy-slime-rig.js -o slime.svg   # 2D como SVG vectorial
 pnpm meshcode build examples/2d/item-icons.svg                    # entra SVG o HTML → sale PNG
 
 # IA opcional (por defecto: Ollama local en http://localhost:11434/v1, primer modelo de la lista)

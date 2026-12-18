@@ -294,11 +294,17 @@ Switch to **2D** to turn code into **PNG / JPG / WebP** (and keep SVG as SVG). T
 
 | Source | Contract |
 |---|---|
-| Canvas (JS) | `export default (ctx, { width, height, frame, frames, t, u, clip, ease, rig }) => { … }` plus optional `export const size = [w, h]`, `frames = N` (sprite sheet), `duration`, `columns`, `fps`, `smooth`, `clips = { idle: { duration, fps, loop }, … }` |
+| Canvas (JS) | `export default (ctx, { width, height, frame, frames, t, u, clip, ease, rig, tex }) => { … }` plus optional `export const size = [w, h]`, `frames = N` (sprite sheet), `duration`, `columns`, `fps`, `smooth`, `clips = { idle: { duration, fps, loop }, … }` |
 | SVG | plain SVG markup (size from `width`/`height` or `viewBox`) |
 | HTML + CSS | markup with a `<style>` block; size from a comment like `<!-- size: 512x256 -->`. Rendered through SVG `foreignObject`: use system fonts and inline (`data:`) images. Works in Chromium/Firefox, not Safari. |
 
 Multi-frame canvas modules become a **sprite sheet** (frames left→right, then down), and the preview plays them; click the preview to see the whole sheet. With `clips`, one module holds several animations (idle, jump…); pick one in the preview bar, and **Export** writes that clip's sheet. `ease` and `rig` are stateless helpers (easing, springs, pivots, follow-through) so the live preview and the baked sheet give identical poses.
+
+`tex` adds material without imports, seeded so every render matches: `tex.grain(ctx, x, y, w, h, { seed, amount, cell })` (light/dark noise over what is already drawn), `tex.fibers(…, { count, color, length, angle, spread })` (paper fibres, leather creases), `tex.mottle(…, { count, color, radius: [min, max] })` (soft stains) and `tex.rng(seed)`. Clip to a shape first to keep a texture inside it.
+
+**Export at 2× or 4×** (`PNG 2×` in the Export menu, `--scale 2` in the CLI) for screens with high pixel density: the module still draws in its own `size` coordinates under a scaled transform, so vector art stays sharp instead of being enlarged. `putImageData` ignores that transform: put pixel buffers on an offscreen canvas and `drawImage` it (see `cobblestone-texture.js`). Set `export const smooth = true` on vector art so the preview never switches to nearest-neighbour zoom.
+
+**Export as SVG** (`SVG` in the Export menu, `-o out.svg` in the CLI): a canvas module is run against a 2D context that writes SVG elements instead of pixels ([svgcanvas](https://github.com/zenozeng/svgcanvas), with meshcode's fixes so the result matches the canvas render). Paths, arcs, gradients, strokes, clips, transforms, shadows (as SVG filters), `tex.fibers` and `tex.mottle` stay vector and editable in Inkscape, Illustrator or Figma; pixel buffers (`tex.grain`, `drawImage` of a canvas) are embedded as PNG, crisp when the module turned smoothing off. Blend modes (`globalCompositeOperation`) are not exported: clip a texture to its shape instead of relying on `source-atop`.
 
 ## Examples
 
@@ -372,6 +378,8 @@ pnpm meshcode inspect torch.glb                      # meshes, instances, triang
 pnpm meshcode decompile torch.glb -o torch.js        # GLB → code (+ texture files), then checks fidelity
 pnpm meshcode verify a.glb b.js --min 0.99           # silhouette IoU + material diff of any two models
 pnpm meshcode build examples/2d/adventurer-walk.js -o walk.png   # 2D: output extension picks PNG / JPG / WebP
+pnpm meshcode build examples/2d/bouncy-slime-rig.js -o slime@2x.webp --scale 2   # 2D at 2× for HiDPI
+pnpm meshcode build examples/2d/bouncy-slime-rig.js -o slime.svg   # 2D as vector SVG
 pnpm meshcode build examples/2d/item-icons.svg                    # SVG or HTML in → PNG out
 
 # Optional AI (default: local Ollama at http://localhost:11434/v1, first listed model)

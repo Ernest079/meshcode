@@ -37,9 +37,12 @@ ${REPLY_RULE}`,
   export const fps = 8;           // optional preview/bake speed
   export const smooth = true;     // optional: true for vector/lineless art, false for pixel art
   export const clips = { idle: { duration: 2, fps: 24 }, celebrate: { duration: 1.2, fps: 24 } }; // optional
-  export default (ctx, { width, height, frame, frames, fps, duration, t, u, clip, ease, rig }) => { /* CanvasRenderingContext2D */ };
+  export default (ctx, { width, height, frame, frames, fps, duration, t, u, clip, ease, rig, tex }) => { /* CanvasRenderingContext2D */ };
   Stateless helpers: ease (linear, in/out/inOutQuad, in/out/inOutCubic, in/out/inOutBack, outElastic, outBounce, spring),
-    rig (node(ctx, { x, y, rot, sx, sy, squash, alpha }, fn), phase(u, delay), pingpong(u), lerp, clamp, remap).
+    rig (node(ctx, { x, y, rot, sx, sy, squash, alpha }, fn), phase(u, delay), pingpong(u), lerp, clamp, remap),
+    tex (rng(seed), grain(ctx, x, y, w, h, { seed, amount, cell }), fibers(ctx, x, y, w, h, { seed, count, color, length }),
+      mottle(ctx, x, y, w, h, { seed, count, color, radius: [min, max] }): paper, leather, stains; clip to a shape first).
+  Draw pixel buffers via an offscreen canvas + drawImage, never putImageData on ctx (exports may be scaled).
 2. SVG markup (icons, vector art): one <svg xmlns="http://www.w3.org/2000/svg" width="…" height="…"> element.
 3. HTML + CSS (game UI): first line <!-- size: 512x256 -->, then <style> and markup; system fonts, images only as data: URLs.
 Rules: no imports, no network, deterministic output (seeded random). Transparent background unless asked otherwise.

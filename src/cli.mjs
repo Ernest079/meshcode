@@ -2,7 +2,7 @@
 // @ts-check
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { buildFile, buildImageFile, decompileFile, exportEngineFile, generateWithLLM, inspectGLB, refineGLB, verifyFiles } from './browser.mjs';
+import { buildFile, buildImageFile, buildSvgFile, decompileFile, exportEngineFile, generateWithLLM, inspectGLB, refineGLB, verifyFiles } from './browser.mjs';
 import { detectKind } from './core/image.js';
 import { DEFAULT_BASE_URL, DEFAULT_CLAUDE_MODEL, listModels } from './core/llm.js';
 import { meshoptGLB } from './optimize.mjs';
@@ -12,6 +12,9 @@ const USAGE = `meshcode — 3D models as code ↔ GLB
 Usage:
   meshcode build <model.js> [-o out.glb] [--meshopt]   run a three.js model module, write GLB
   meshcode build <image.js|.svg|.html> -o out.png      2D: render code to PNG / JPG / WebP [--quality 0.92] [--clip name]
+                                                       [--scale 2]: canvas modules at 2× (crisp on HiDPI screens)
+  meshcode build <image.js> -o out.svg                 2D: canvas module → vector SVG (shapes, gradients, shadows;
+                                                       pixel buffers such as tex.grain are embedded as PNG)
   meshcode inspect <file.glb>                          print meshes, triangles, bounding box
   meshcode decompile <file.glb> [-o out.js]            GLB → model module (+ textures), checks fidelity
   meshcode export <model.js|.glb> --to godot|unity [-o file]
@@ -30,7 +33,7 @@ Optional AI (every result is run, and repaired up to 3 times if it fails):
 
 A model module is:  export default (THREE) => new THREE.Mesh(...)   // any Object3D
   (+ export const animate = (root, t) => {…}, duration, fps: parts' motion baked into the GLB)
-A 2D canvas module: export default (ctx, { width, height, frame }) => {…}  (+ export const size, frames)
+A 2D canvas module: export default (ctx, { width, height, frame, ease, rig, tex }) => {…}  (+ export const size, frames)
 Chrome is required (set MESHCODE_CHROME to use a specific binary).`;
 
 /** @param {import('./browser.mjs').Stats} s */
@@ -71,6 +74,7 @@ async function main() {
       min: { type: 'string' },
       quality: { type: 'string' },
       clip: { type: 'string' },
+      scale: { type: 'string' },
       to: { type: 'string' },
       '2d': { type: 'boolean', default: false },
       critique: { type: 'boolean', default: false },
@@ -85,15 +89,27 @@ async function main() {
   if (values.help || !cmd) return console.log(USAGE);
   if (!input) throw new Error(`missing ${cmd === 'generate' ? 'description' : 'input file'}\n\n${USAGE}`);
 
-  if (cmd === 'build' && (IMAGE_TYPES[extname(values.out ?? '')] || /\.(svg|html?)$/i.test(input))) {
+  if (cmd === 'build' && extname(values.out ?? '') === '.svg') {
+    const out = /** @type {string} */ (values.out);
+    if (/\.svg$/i.test(input)) { // already vector: the source is the file
+      await writeFile(out, await readFile(input));
+      console.log(`wrote ${out}  (copied: the source is already SVG)`);
+      return;
+    }
+    const { svg, meta } = await buildSvgFile(input, values.clip);
+    await writeFile(out, svg);
+    const sheet = meta.frames > 1 ? ` × ${meta.frames} frames (sheet)` : '';
+    console.log(`wrote ${out}  ${kb(Buffer.byteLength(svg))}\n  svg ${meta.width}×${meta.height}${sheet}: ${meta.paths} paths, ${meta.gradients} gradients, ${meta.shadows} shadows, ${meta.images} embedded images`);
+  } else if (cmd === 'build' && (IMAGE_TYPES[extname(values.out ?? '')] || /\.(svg|html?)$/i.test(input))) {
     const out = values.out ?? input.replace(/\.[^.]+$/, '') + '.png';
     const type = IMAGE_TYPES[extname(out)];
-    if (!type) throw new Error(`2D output must be .png, .jpg or .webp, got "${out}"`);
-    const { bytes, meta } = await buildImageFile(input, type, values.quality ? Number(values.quality) : undefined, values.clip);
+    if (!type) throw new Error(`2D output must be .png, .jpg, .webp or .svg, got "${out}"`);
+    const { bytes, meta } = await buildImageFile(input, type, values.quality ? Number(values.quality) : undefined, values.clip, values.scale ? Number(values.scale) : undefined);
     await writeFile(out, bytes);
     const clipTag = meta.clip ? ` [${meta.clip}]` : '';
-    const sheet = meta.frames > 1 ? ` × ${meta.frames} frames → sheet ${meta.sheetWidth}×${meta.sheetHeight}` : '';
-    console.log(`wrote ${out}  ${kb(bytes.length)}\n  ${meta.kind}${clipTag} ${meta.width}×${meta.height}${sheet}, ${(meta.coverage * 100).toFixed(1)}% non-transparent`);
+    const sheet = meta.frames > 1 ? ` × ${meta.frames} frames → sheet ${meta.sheetWidth / meta.scale}×${meta.sheetHeight / meta.scale}` : '';
+    const scaleTag = meta.scale > 1 ? ` at ${meta.scale}× (${meta.sheetWidth}×${meta.sheetHeight} px)` : '';
+    console.log(`wrote ${out}  ${kb(bytes.length)}\n  ${meta.kind}${clipTag} ${meta.width}×${meta.height}${sheet}${scaleTag}, ${(meta.coverage * 100).toFixed(1)}% non-transparent`);
   } else if (cmd === 'build') {
     const { glb, stats } = await buildFile(input);
     const final = values.meshopt ? await meshoptGLB(glb) : glb;

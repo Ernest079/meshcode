@@ -10,6 +10,7 @@ import { toGodot, toUnity } from '../../src/core/engines.js';
 import { materialDiff, silhouetteIoU } from '../../src/core/fidelity.js';
 import { exportGLB, loadGLB, runSource, sceneStats } from '../../src/core/glb.js';
 import { coverage, encodeImage, loadImageSource } from '../../src/core/image.js';
+import { svgSheet } from '../../src/core/svg2d.js';
 import { imageView, renderViews } from '../../src/core/views.js';
 
 /** @param {Record<string, unknown>} msg @param {Transferable[]} [transfer] */
@@ -491,16 +492,27 @@ addEventListener('message', async (event) => {
         const out = (msg.format === 'godot' ? toGodot : toUnity)(current);
         const buffer = new TextEncoder().encode(out.code).buffer;
         send({ type: 'file', buffer, filename: out.filename, mime: 'text/plain', warnings: out.warnings }, [buffer]);
+      } else if (msg.format === 'svg') { // canvas module → vector SVG (SVG sources are downloaded as-is by the editor)
+        if (!source2d) throw new Error('nothing to export yet');
+        const spec = source2d.getClip(clip2d);
+        const buffer = new TextEncoder().encode(await svgSheet(source2d, clip2d)).buffer;
+        const base = spec.name && source2d.clipNames.length > 1
+          ? `${spec.name}-${spec.frames > 1 ? 'spritesheet' : 'image'}`
+          : (spec.frames > 1 ? 'spritesheet' : 'image');
+        send({ type: 'file', buffer, filename: `${base}.svg`, mime: 'image/svg+xml' }, [buffer]);
       } else {
-        const sheet = await ensureBaked();
-        const mime = /** @type {const} */ ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' })[/** @type {'png'} */ (msg.format)];
+        const [format, times = '1'] = String(msg.format).split('@'); // 'png@2' → PNG at 2×
+        const mime = /** @type {const} */ ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' })[/** @type {'png'} */ (format)];
         if (!mime) throw new Error(`unknown format ${msg.format}`);
+        const scale = Number(times);
+        // The preview keeps its 1× bake; a scaled export is baked on its own.
+        const sheet = scale > 1 && source2d?.kind === 'canvas' ? await source2d.bakeSheet(clip2d, scale) : await ensureBaked();
         const buffer = await encodeImage(sheet.canvas, mime);
-        if (mime === 'image/png') sendStats2d(buffer.byteLength);
+        if (mime === 'image/png' && sheet.scale === 1) sendStats2d(buffer.byteLength);
         const base = sheet.clip && sheet.clips.length > 1
           ? `${sheet.clip}-${sheet.frames > 1 ? 'spritesheet' : 'image'}`
           : (sheet.frames > 1 ? 'spritesheet' : 'image');
-        send({ type: 'file', buffer, filename: `${base}.${msg.format}`, mime }, [buffer]);
+        send({ type: 'file', buffer, filename: `${base}${sheet.scale > 1 ? `@${sheet.scale}x` : ''}.${format}`, mime }, [buffer]);
       }
     } else if (msg.type === 'import') {
       imported = await loadGLB(msg.buffer);

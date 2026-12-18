@@ -40,7 +40,9 @@ const DEFAULT_CODE = { '3d': torchCode, '2d': walkCode };
 /** @type {Record<Mode, { value: string, label: string }[]>} */
 const FORMATS = {
   '3d': [{ value: 'glb', label: 'GLB' }, { value: 'godot', label: 'Godot .gd' }, { value: 'unity', label: 'Unity .cs' }],
-  '2d': [{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }, { value: 'webp', label: 'WebP' }],
+  // value@N: canvas modules are drawn at N× (logical coordinates unchanged), crisp on HiDPI screens
+  '2d': [{ value: 'png', label: 'PNG' }, { value: 'png@2', label: 'PNG 2×' }, { value: 'png@4', label: 'PNG 4×' },
+    { value: 'jpg', label: 'JPG' }, { value: 'webp', label: 'WebP' }, { value: 'webp@2', label: 'WebP 2×' }],
 };
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
@@ -197,14 +199,15 @@ function showError(message) {
 function download(data, filename, mime) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: mime }));
-  a.download = filename.replace(/[^\w.-]+/g, '_');
+  a.download = filename.replace(/[^\w.@-]+/g, '_'); // keeps @2x
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /** Export formats for the current mode (+ SVG when the 2D source is SVG markup). */
 function syncFormats() {
-  const options = [...FORMATS[mode], ...(mode === '2d' && kind2d === 'svg' ? [{ value: 'svg', label: 'SVG' }] : [])];
+  // SVG: the source itself for SVG markup, a vector rendering for canvas modules (not available for HTML)
+  const options = [...FORMATS[mode], ...(mode === '2d' && (kind2d === 'svg' || kind2d === 'canvas') ? [{ value: 'svg', label: 'SVG' }] : [])];
   const keep = formatSelect.value;
   formatSelect.replaceChildren(...options.map((o) => new Option(o.label, o.value)));
   if (options.some((o) => o.value === keep)) formatSelect.value = keep;
@@ -354,7 +357,7 @@ sheetBtn2d.addEventListener('click', () => post({ type: 'setSheetView', sheet: !
 
 $('#run').addEventListener('click', run);
 $('#export').addEventListener('click', () => {
-  if (formatSelect.value === 'svg') download(getCode(), 'image.svg', 'image/svg+xml'); // the source IS the file
+  if (formatSelect.value === 'svg' && kind2d === 'svg') download(getCode(), 'image.svg', 'image/svg+xml'); // the source IS the file
   else post({ type: 'export', format: formatSelect.value });
 });
 $('#import').addEventListener('change', (e) => {

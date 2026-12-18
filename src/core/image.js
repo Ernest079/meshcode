@@ -1,25 +1,28 @@
 // @ts-check
 // Browser core for 2D: images and rigged animations from code. The source kind is detected from the text:
-//   canvas — JS module: export default (ctx, { width, height, frame, frames, fps, duration, t, u, clip, ease, rig }) => { … }
+//   canvas — JS module: export default (ctx, { width, height, frame, frames, fps, duration, t, u, clip, ease, rig, tex }) => { … }
 //            optional exports: size = [w, h], frames = N, duration = sec, columns, fps, smooth = true|false,
 //            clips = { idle: { duration, fps, frames, columns, loop }, … }
 //   svg    — SVG markup
 //   html   — HTML + <style>, rendered through an SVG <foreignObject>
 //            (works in Chromium and Firefox; Safari taints the canvas, so export fails there)
 // Markup size: width/height (or viewBox) on <svg>, or a comment such as <!-- size: 512x256 -->.
+// Export scale (canvas modules only): frames are drawn under ctx.setTransform(scale, …) at size × scale, so the
+// module keeps its logical coordinates. putImageData ignores the transform: put pixels on an offscreen canvas and drawImage it.
 import { ease, rig } from './rig2d.js';
+import { tex } from './tex2d.js';
 
 const MAX_SIDE = 8192; // keeps a typo like size = [50000, 50000] from eating the tab's memory
 
 /** @typedef {'canvas' | 'svg' | 'html'} ImageKind */
 /** @typedef {{ name: string | null, frames: number, columns: number, fps: number, duration: number, loop: boolean, sheetWidth: number, sheetHeight: number }} ClipSpec */
-/** @typedef {{ kind: ImageKind, canvas: HTMLCanvasElement, width: number, height: number, frames: number, columns: number, fps: number, duration: number, smooth: boolean | null, clip: string | null, clips: string[] }} RenderedImage */
+/** @typedef {{ kind: ImageKind, canvas: HTMLCanvasElement, width: number, height: number, frames: number, columns: number, fps: number, duration: number, smooth: boolean | null, clip: string | null, clips: string[], scale: number }} RenderedImage */
 /** @typedef {{
  *   kind: ImageKind, width: number, height: number, smooth: boolean | null,
  *   clipNames: string[], defaultClip: string | null,
  *   getClip: (clipName?: string | null) => ClipSpec,
  *   renderFrame: (ctx: CanvasRenderingContext2D, state?: { clip?: string | null, frame?: number, t?: number, u?: number }) => Promise<void>,
- *   bakeSheet: (clipName?: string | null) => Promise<RenderedImage>,
+ *   bakeSheet: (clipName?: string | null, scale?: number) => Promise<RenderedImage>,
  * }} LoadedImageSource */
 
 /** @param {string} code @returns {ImageKind} */
@@ -44,6 +47,11 @@ function makeCanvas(w, h) {
 }
 const ctx2d = (/** @type {HTMLCanvasElement} */ c) => /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
 
+/** @param {number} scale */
+function checkScale(scale) {
+  if (!Number.isInteger(scale) || scale < 1 || scale > 8) throw new RangeError(`scale must be a whole number from 1 to 8, got ${scale}`);
+}
+
 /** Import JS source as a module (blob URL: works inside the sandboxed frame and in the CLI page). @param {string} code */
 async function importSource(code) {
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
@@ -51,7 +59,7 @@ async function importSource(code) {
     return await import(/* @vite-ignore */ url);
   } catch (err) {
     const e = /** @type {Error} */ (err);
-    if (/resolve module specifier/i.test(e.message)) e.message += ' — imports are not available here: use the ease and rig arguments';
+    if (/resolve module specifier/i.test(e.message)) e.message += ' — imports are not available here: use the ease, rig and tex arguments';
     throw e;
   } finally {
     URL.revokeObjectURL(url);
@@ -165,21 +173,24 @@ function loadCanvasModule(mod) {
       u = frames > 1 ? frame / frames : 0;
       t = u * duration;
     }
-    await mod.default(ctx, { width, height, frame, frames, fps, duration, t, u, clip: spec.name, ease, rig });
+    await mod.default(ctx, { width, height, frame, frames, fps, duration, t, u, clip: spec.name, ease, rig, tex });
   };
 
   /** @param {string | null} [clipName] @returns {Promise<RenderedImage>} */
-  const bakeSheet = async (clipName) => {
+  const bakeSheet = async (clipName, scale = 1) => {
+    checkScale(scale);
     const spec = getClip(clipName);
     const { frames, columns, fps, duration, sheetWidth, sheetHeight } = spec;
-    const sheet = makeCanvas(sheetWidth, sheetHeight);
+    const sheet = makeCanvas(sheetWidth * scale, sheetHeight * scale);
     const sheetCtx = ctx2d(sheet);
     for (let frame = 0; frame < frames; frame++) {
-      const c = makeCanvas(width, height);
-      await renderFrame(ctx2d(c), { clip: spec.name, frame });
-      sheetCtx.drawImage(c, (frame % columns) * width, Math.floor(frame / columns) * height);
+      const c = makeCanvas(width * scale, height * scale);
+      const ctx = ctx2d(c);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      await renderFrame(ctx, { clip: spec.name, frame });
+      sheetCtx.drawImage(c, (frame % columns) * width * scale, Math.floor(frame / columns) * height * scale);
     }
-    return { kind: 'canvas', canvas: sheet, width, height, frames, columns, fps, duration, smooth, clip: spec.name, clips: clipNames };
+    return { kind: 'canvas', canvas: sheet, width, height, frames, columns, fps, duration, smooth, clip: spec.name, clips: clipNames, scale };
   };
 
   return { kind: 'canvas', width, height, smooth, clipNames, defaultClip, getClip, renderFrame, bakeSheet };
@@ -227,7 +238,7 @@ async function renderMarkup(code, kind) {
   }
   const canvas = makeCanvas(width, height);
   ctx2d(canvas).drawImage(img, 0, 0, width, height);
-  return { kind, canvas, width, height, frames: 1, columns: 1, fps: 0, duration: 0, smooth: null, clip: null, clips: /** @type {string[]} */ ([]) };
+  return { kind, canvas, width, height, frames: 1, columns: 1, fps: 0, duration: 0, smooth: null, clip: null, clips: /** @type {string[]} */ ([]), scale: 1 };
 }
 
 /**
@@ -262,12 +273,12 @@ export async function loadImageSource(code) {
 /**
  * Render 2D source code of any kind into a baked canvas (single image or sprite sheet).
  * @param {string} code
- * @param {{ clip?: string | null }} [opts]
+ * @param {{ clip?: string | null, scale?: number }} [opts] scale: whole-number export multiplier (canvas modules only)
  * @returns {Promise<RenderedImage>}
  */
 export async function renderImage(code, opts = {}) {
   const src = await loadImageSource(code);
-  return src.bakeSheet(opts.clip);
+  return src.bakeSheet(opts.clip, opts.scale);
 }
 
 /**
