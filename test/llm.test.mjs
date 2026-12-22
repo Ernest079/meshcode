@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { promisify } from 'node:util';
 import { buildFile, generateWithLLM } from '../src/browser.mjs';
-import { extractCode, generate, listModels, MAX_REPAIRS, refine } from '../src/core/llm.js';
+import { extractCode, generate, listModels, MAX_REPAIRS, refine } from '../src/core/ai/llm.js';
 import { fakeLLM } from './fake-llm.mjs';
 
 const exec = promisify(execFile);
@@ -22,7 +22,7 @@ const tmp = () => mkdtemp(path.join(tmpdir(), 'meshcode-ai-'));
 before(async () => { fake = await fakeLLM(); });
 after(() => fake.close());
 beforeEach(() => { fake.replies.length = 0; fake.requests.length = 0; });
-/** @returns {import('../src/core/llm.js').LLM} */
+/** @returns {import('../src/core/ai/llm.js').LLM} */
 const openai = () => ({ provider: 'openai', baseURL: `${fake.url}/v1`, model: 'fake-coder' });
 const chats = () => fake.requests.filter((r) => /\/(chat\/completions|messages)$/.test(r.path));
 
@@ -105,7 +105,7 @@ test('OpenAI-compatible: model list, bearer key, clear error when the server is 
 
 test('Claude via the Anthropic SDK: streaming, browser header, effort + refusal fallbacks, blocks echoed back', async () => {
   fake.replies.push(fence('BROKEN\n'), fence(BOX));
-  /** @type {import('../src/core/llm.js').LLM} */
+  /** @type {import('../src/core/ai/llm.js').LLM} */
   const llm = { provider: 'anthropic', baseURL: fake.url, model: 'claude-opus-5-5', apiKey: 'sk-ant-test' };
   const r = await generate({ llm, mode: '3d', prompt: 'a box', run: async (c) => (c.includes('BROKEN') ? { error: 'boom' } : {}) });
   assert.equal(r.code, BOX);

@@ -10,13 +10,13 @@ import cobbleCode from '../../examples/2d/cobblestone-texture.js?raw';
 import iconsCode from '../../examples/2d/item-icons.svg?raw';
 import parallaxCode from '../../examples/2d/parallax-layers.js?raw';
 import uiCode from '../../examples/2d/ui-kit.html?raw';
-import barrelCode from '../../examples/barrel.js?raw';
-import chestCode from '../../examples/chest.js?raw';
-import dungeonCode from '../../examples/dungeon-kit.js?raw';
-import forestCode from '../../examples/forest.js?raw';
-import spaceshipCode from '../../examples/spaceship.js?raw';
-import torchCode from '../../examples/torch.js?raw';
-import { detectKind } from '../../src/core/image.js';
+import barrelCode from '../../examples/3d/barrel.js?raw';
+import chestCode from '../../examples/3d/chest.js?raw';
+import dungeonCode from '../../examples/3d/dungeon-kit.js?raw';
+import forestCode from '../../examples/3d/forest.js?raw';
+import spaceshipCode from '../../examples/3d/spaceship.js?raw';
+import torchCode from '../../examples/3d/torch.js?raw';
+import { detectKind } from '../../src/core/2d/image.js';
 import { setupPick } from './pick.js';
 
 /** @typedef {'3d' | '2d'} Mode */

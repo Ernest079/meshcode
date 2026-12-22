@@ -1,5 +1,5 @@
 // Barrel: a bulging LatheGeometry driven by one function, hoops that follow it, a stave texture
-// that wraps around. Origin on the floor. (The examples/barrel.js design, without the tap.)
+// that wraps around. Origin on the floor. (The examples/3d/barrel.js design, without the tap.)
 /** @param {typeof import('three')} THREE */
 export default (THREE) => {
   let seed = 3;

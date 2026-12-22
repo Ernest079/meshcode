@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { buildImageFile, buildSvgFile, withPage } from '../src/browser.mjs';
-import { detectKind } from '../src/core/image.js';
-import { ease, rig } from '../src/core/rig2d.js';
+import { detectKind } from '../src/core/2d/image.js';
+import { ease, rig } from '../src/core/2d/rig2d.js';
 
 /** Width/height from a PNG's IHDR chunk. @param {Buffer} png */
 const pngSize = (png) => {
@@ -80,7 +80,7 @@ test('tex: seeded, stays on what is drawn, same look at 2×', async () => {
 
 /** Share of pixels (0..1) where the SVG export, drawn back onto a canvas, visibly differs from the canvas render. @param {string} code @param {string} svg */
 const svgDiff = (code, svg) => withPage({}, (page) => page.evaluate(async ({ code, svg }) => {
-  const { renderImage } = await import('/meshcode/core/image.js');
+  const { renderImage } = await import('/meshcode/core/2d/image.js');
   const ref = (await renderImage(code)).canvas;
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

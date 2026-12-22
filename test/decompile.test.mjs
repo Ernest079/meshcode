@@ -42,7 +42,7 @@ test('torch: primitives detected, exact rebuild, stable on a second round trip, 
   // Texture survives GLB → PNG → GLB with identical pixels (catches flips and colour shifts).
   const [a, b] = await Promise.all([readFile(glb), readFile(glb2)]);
   const same = await withPage({}, (page) => page.evaluate(async ([ga, gb]) => {
-    const core = await import('/meshcode/core/glb.js');
+    const core = await import('/meshcode/core/3d/glb.js');
     const pixels = async (/** @type {string} */ b64) => {
       let img;
       (await core.loadGLB(globalThis.__fromB64(b64))).traverse((o) => { img ??= o.material?.map?.image; });
@@ -120,11 +120,11 @@ test('normal map without tangents keeps the flipped normalScale (relief not inve
 
 // Every shipped example must decompile back to the same shape AND look (materials, texture
 // transforms, instance colours, lights). This is what users get from Import GLB.
-for (const file of readdirSync('examples').filter((f) => f.endsWith('.js'))) {
-  test(`examples/${file}: decompile is faithful`, async () => {
+for (const file of readdirSync('examples/3d').filter((f) => f.endsWith('.js'))) {
+  test(`examples/3d/${file}: decompile is faithful`, async () => {
     const dir = await tmp();
     const name = file.replace(/\.js$/, '');
-    const r = await decompileFile(await glbOf(`examples/${file}`, dir, name), path.join(dir, `${name}.out.js`));
+    const r = await decompileFile(await glbOf(`examples/3d/${file}`, dir, name), path.join(dir, `${name}.out.js`));
     assertFaithful(r);
     // Animations are not decompiled yet: said out loud, not dropped silently.
     assert.deepEqual(r.warnings, file === 'chest.js' ? ['1 animation(s) dropped: not converted to code yet'] : []);

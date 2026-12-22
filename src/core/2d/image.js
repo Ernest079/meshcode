@@ -309,3 +309,13 @@ export function coverage(canvas) {
   for (let i = 3; i < data.length; i += 4) if (data[i]) n++;
   return n / (canvas.width * canvas.height);
 }
+
+/** A 2D result for a vision model: at most 1024 px, small pixel art scaled up crisply. @param {HTMLCanvasElement} canvas */
+export function imageView(canvas) {
+  const k = Math.min(1024 / Math.max(canvas.width, canvas.height), Math.max(1, Math.floor(256 / Math.min(canvas.width, canvas.height))));
+  const out = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(canvas.width * k)), height: Math.max(1, Math.round(canvas.height * k)) });
+  const ctx = /** @type {CanvasRenderingContext2D} */ (out.getContext('2d'));
+  ctx.imageSmoothingEnabled = k < 1;
+  ctx.drawImage(canvas, 0, 0, out.width, out.height);
+  return [out.toDataURL('image/png').split(',')[1]];
+}

@@ -3,7 +3,7 @@
 // Loaded on first open. Requests go from this page straight to the provider (meshcode has no server);
 // the key stays in this page and never reaches the sandboxed frame that runs the code.
 import { unifiedMergeView } from '@codemirror/merge';
-import { DEFAULT_BASE_URL, DEFAULT_CLAUDE_MODEL, extractCode, generate, listModels, refine } from '../../src/core/llm.js';
+import { DEFAULT_BASE_URL, DEFAULT_CLAUDE_MODEL, extractCode, generate, listModels, refine } from '../../src/core/ai/llm.js';
 
 const SETTINGS_KEY = 'meshcode:ai'; // provider, base URL, model, critique: not secret
 const KEY_KEY = 'meshcode:ai-key';
@@ -59,7 +59,7 @@ export function setupAI(app) {
   });
   syncProvider();
 
-  /** @returns {import('../../src/core/llm.js').LLM} */
+  /** @returns {import('../../src/core/ai/llm.js').LLM} */
   const config = () => {
     const anthropic = provider.value === 'anthropic';
     return {
@@ -69,7 +69,7 @@ export function setupAI(app) {
       model: model.value.trim() || (anthropic ? DEFAULT_CLAUDE_MODEL : ''),
     };
   };
-  const problem = (/** @type {import('../../src/core/llm.js').LLM} */ llm) =>
+  const problem = (/** @type {import('../../src/core/ai/llm.js').LLM} */ llm) =>
     llm.provider === 'anthropic' && !llm.apiKey ? 'Claude needs an API key (console.anthropic.com).' : !llm.model ? 'Choose a model (Load list).' : '';
 
   $('ai-settings-open').addEventListener('click', () => dialog.showModal());

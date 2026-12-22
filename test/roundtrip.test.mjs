@@ -13,7 +13,7 @@ import { meshoptGLB } from '../src/optimize.mjs';
 
 // Every example and fixture model must survive code → GLB → load.
 const MODELS = [
-  ...readdirSync('examples').filter((f) => f.endsWith('.js')).map((f) => `examples/${f}`),
+  ...readdirSync('examples/3d').filter((f) => f.endsWith('.js')).map((f) => `examples/3d/${f}`),
   'test/fixtures/primitives.js',
   'test/fixtures/instanced.js',
 ];
@@ -52,7 +52,7 @@ for (const model of MODELS) {
 }
 
 test('animate export: baked into one GLB animation, only the parts that move, rest pose at t = 0', async () => {
-  const { glb } = await buildFile('examples/chest.js');
+  const { glb } = await buildFile('examples/3d/chest.js');
   const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(new Uint8Array(glb));
   const [anim, ...more] = doc.getRoot().listAnimations();
   assert.equal(more.length, 0);
@@ -83,7 +83,7 @@ test('a model that does not return an Object3D fails with a clear error', async 
 
 test('page cannot read files outside the served roots', async () => {
   const codes = await withPage({}, (page) => page.evaluate(async () =>
-    Promise.all(['/meshcode/core/glb.js', '/meshcode/%2e%2e%2fpackage.json', '/nope/x.js', '/constructor/x']
+    Promise.all(['/meshcode/core/3d/glb.js', '/meshcode/%2e%2e%2fpackage.json', '/nope/x.js', '/constructor/x']
       .map((u) => fetch(u).then((r) => r.status)))));
   assert.deepEqual(codes, [200, 404, 404, 404]);
 });

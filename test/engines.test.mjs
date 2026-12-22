@@ -13,7 +13,7 @@ import { exportEngineFile } from '../src/browser.mjs';
 const GODOT = process.env.MESHCODE_GODOT ?? 'godot';
 const hasGodot = spawnSync(GODOT, ['--version'], { encoding: 'utf8' }).status === 0;
 const MODELS = [
-  ...readdirSync('examples').filter((f) => f.endsWith('.js')).map((f) => `examples/${f}`),
+  ...readdirSync('examples/3d').filter((f) => f.endsWith('.js')).map((f) => `examples/3d/${f}`),
   'test/fixtures/primitives.js',
   'test/fixtures/instanced.js',
 ];
@@ -44,7 +44,7 @@ for (const model of MODELS) {
       else assert.ok(have.triangles >= want.triangles, `${at}: primitive has fewer triangles`);
     });
     // Animations only travel in the GLB: the script says so instead of dropping them silently.
-    assert.deepEqual(r.warnings, model === 'examples/chest.js' ? ['1 animation(s) not included here: export GLB, which Godot and Unity import with its animations'] : []);
+    assert.deepEqual(r.warnings, model === 'examples/3d/chest.js' ? ['1 animation(s) not included here: export GLB, which Godot and Unity import with its animations'] : []);
   });
 }
 
@@ -72,12 +72,12 @@ function facing(/** @type {Buffer} */ p, /** @type {Buffer} */ n, /** @type {Buf
 }
 
 test('winding: Unity data faces front after the Z mirror; Godot data is clockwise', async () => {
-  const unity = await exportEngineFile('examples/barrel.js', 'unity');
+  const unity = await exportEngineFile('examples/3d/barrel.js', 'unity');
   const id = unity.code.match(/const string (mesh\d+)_p/)?.[1];
   assert.ok(id);
   // Unity (left-handed, clockwise front): cross(b−a, c−a) must point along the normal.
   assert.ok(facing(blob(unity.code, `${id}_p`), blob(unity.code, `${id}_n`), blob(unity.code, `${id}_i`)) > 0.99);
-  const godot = await exportEngineFile('examples/barrel.js', 'godot');
+  const godot = await exportEngineFile('examples/3d/barrel.js', 'godot');
   const key = godot.code.match(/"(mesh\d+)": \{ "p"/)?.[1];
   assert.ok(key);
   const g = godot.code.slice(godot.code.indexOf(`"${key}": {`));
@@ -86,7 +86,7 @@ test('winding: Unity data faces front after the Z mirror; Godot data is clockwis
 });
 
 test('Unity C#: class named after the model, balanced braces, no unexported textures warnings for examples without maps', async () => {
-  const r = await exportEngineFile('examples/spaceship.js', 'unity');
+  const r = await exportEngineFile('examples/3d/spaceship.js', 'unity');
   assert.equal(r.filename, 'SpaceshipModel.cs');
   assert.match(r.code, /public class SpaceshipModel : MonoBehaviour/);
   const code = r.code.replace(/"[^"]*"/g, '""'); // strings (base64, names) out of the way

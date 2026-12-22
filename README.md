@@ -308,7 +308,7 @@ Multi-frame canvas modules become a **sprite sheet** (frames left→right, then 
 
 ## Examples
 
-Original models in [`examples/`](examples/), each showing a technique (all load from the app's **Examples** menu):
+Original 3D models in [`examples/3d/`](examples/3d/), each showing a technique (all load from the app's **Examples** menu):
 
 | Example | Techniques |
 |---|---|
@@ -337,8 +337,8 @@ Every example is checked in CI: valid GLB (Khronos validator), and `decompile` r
 Export the **resulting scene** of a model as engine-native code. This is not a JavaScript translator: the model runs first, so loops, randomness and canvas textures are already resolved. In the app: **Export → Godot .gd / Unity .cs**. From the CLI:
 
 ```sh
-pnpm meshcode export examples/chest.js --to godot          # → chest.gd
-pnpm meshcode export examples/chest.js --to unity          # → ChestModel.cs
+pnpm meshcode export examples/3d/chest.js --to godot          # → chest.gd
+pnpm meshcode export examples/3d/chest.js --to unity          # → ChestModel.cs
 pnpm meshcode export model.glb --to godot -o Model.gd      # .glb input works too
 ```
 
@@ -372,8 +372,8 @@ Expect small local models (≈8B) to write simple, sometimes wrong 3D code; larg
 ## CLI
 
 ```sh
-pnpm meshcode build examples/torch.js -o torch.glb   # code → GLB
-pnpm meshcode build examples/torch.js --meshopt      # + dedup and EXT_meshopt_compression
+pnpm meshcode build examples/3d/torch.js -o torch.glb   # code → GLB
+pnpm meshcode build examples/3d/torch.js --meshopt      # + dedup and EXT_meshopt_compression
 pnpm meshcode inspect torch.glb                      # meshes, instances, triangles, bbox
 pnpm meshcode decompile torch.glb -o torch.js        # GLB → code (+ texture files), then checks fidelity
 pnpm meshcode verify a.glb b.js --min 0.99           # silhouette IoU + material diff of any two models
@@ -391,7 +391,7 @@ pnpm meshcode decompile model.glb --llm -o model.js                 # readable r
 
 `decompile` turns geometry that exactly matches a three.js primitive (box, plane, sphere, cylinder, cone) into a constructor call, and keeps anything else losslessly as base64 vertex data. Textures are written next to the module with their original bytes. Every decompile rebuilds the result and reports **silhouette IoU** (6 orthographic views, CPU-rasterized, deterministic) and a **material diff**, because IoU alone is blind to shading.
 
-It runs in headless Google Chrome (set `MESHCODE_CHROME` to use another Chromium binary), so canvas textures, `InstancedMesh` and every three.js API behave as in the browser. See [`examples/`](examples/).
+It runs in headless Google Chrome (set `MESHCODE_CHROME` to use another Chromium binary), so canvas textures, `InstancedMesh` and every three.js API behave as in the browser. See [`examples/3d/`](examples/3d/).
 
 > Note: meshopt is not always smaller. On tiny meshes the extension overhead can exceed the savings (`test/fixtures/instanced.js`: 2.9 KB raw → 4.5 KB meshopt).
 
@@ -403,6 +403,17 @@ Requires Node ≥ 22 and **pnpm** (pinned via `packageManager`; run `corepack en
 pnpm install --frozen-lockfile
 pnpm test
 MESHCODE_OLLAMA_MODEL=dolphin3 pnpm test   # also runs one real local model (slow, opt-in)
+```
+
+Code layout:
+
+```
+src/core/2d/   images from code: image (canvas/SVG/HTML sources, sprite sheets), rig2d, tex2d, svg2d (vector export)
+src/core/3d/   models from code: glb (run and export), decompile, engines (Godot/Unity), fidelity (IoU), views
+src/core/ai/   llm (generate → run → repair → critique loop), llm-anthropic
+src/           cli.mjs and browser.mjs (headless Chrome for the CLI)
+web/src/       the editor; web/runtime/ the sandbox: main.js routes messages to view3d.js and view2d.js
+examples/      3d/ and 2d/
 ```
 
 AI tests use a scripted fake server (OpenAI-compatible and Anthropic), so they are deterministic and need no key.

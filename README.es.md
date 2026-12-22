@@ -308,7 +308,7 @@ Los módulos canvas con varios frames generan un **sprite sheet** (frames de izq
 
 ## Ejemplos
 
-Modelos originales en [`examples/`](examples/), cada uno muestra una técnica (todos se cargan desde el menú **Examples** de la app):
+Modelos 3D originales en [`examples/3d/`](examples/3d/), cada uno muestra una técnica (todos se cargan desde el menú **Examples** de la app):
 
 | Ejemplo | Técnicas |
 |---|---|
@@ -337,8 +337,8 @@ Ejemplos 2D en [`examples/2d/`](examples/2d/):
 Exporta la **escena resultante** de un modelo como código nativo del motor. No es un traductor de JavaScript: el modelo se ejecuta primero, así que los bucles, el azar y las texturas de canvas ya están resueltos. En la app: **Export → Godot .gd / Unity .cs**. Desde la CLI:
 
 ```sh
-pnpm meshcode export examples/chest.js --to godot          # → chest.gd
-pnpm meshcode export examples/chest.js --to unity          # → ChestModel.cs
+pnpm meshcode export examples/3d/chest.js --to godot          # → chest.gd
+pnpm meshcode export examples/3d/chest.js --to unity          # → ChestModel.cs
 pnpm meshcode export model.glb --to godot -o Model.gd      # también acepta .glb
 ```
 
@@ -372,8 +372,8 @@ Los modelos locales pequeños (≈8B) escriben código 3D simple y a veces incor
 ## CLI
 
 ```sh
-pnpm meshcode build examples/torch.js -o torch.glb   # código → GLB
-pnpm meshcode build examples/torch.js --meshopt      # + dedup y EXT_meshopt_compression
+pnpm meshcode build examples/3d/torch.js -o torch.glb   # código → GLB
+pnpm meshcode build examples/3d/torch.js --meshopt      # + dedup y EXT_meshopt_compression
 pnpm meshcode inspect torch.glb                      # mallas, instancias, triángulos, bbox
 pnpm meshcode decompile torch.glb -o torch.js        # GLB → código (+ archivos de textura) y verifica la fidelidad
 pnpm meshcode verify a.glb b.js --min 0.99           # IoU de siluetas + diferencias de materiales entre dos modelos
@@ -391,7 +391,7 @@ pnpm meshcode decompile modelo.glb --llm -o modelo.js               # reescritur
 
 `decompile` convierte la geometría que coincide exactamente con una primitiva de three.js (caja, plano, esfera, cilindro, cono) en una llamada a su constructor, y guarda el resto sin pérdida como datos de vértices en base64. Las texturas se escriben junto al módulo con sus bytes originales. Cada decompilación reconstruye el resultado y reporta el **IoU de siluetas** (6 vistas ortográficas, rasterizadas en CPU, deterministas) y las **diferencias de materiales**, porque el IoU por sí solo no detecta errores de sombreado.
 
-Se ejecuta en Google Chrome headless (con `MESHCODE_CHROME` puedes usar otro binario de Chromium), así que las texturas de canvas, `InstancedMesh` y toda la API de three.js funcionan igual que en el navegador. Ver [`examples/`](examples/).
+Se ejecuta en Google Chrome headless (con `MESHCODE_CHROME` puedes usar otro binario de Chromium), así que las texturas de canvas, `InstancedMesh` y toda la API de three.js funcionan igual que en el navegador. Ver [`examples/3d/`](examples/3d/).
 
 > Nota: meshopt no siempre reduce el tamaño. En mallas muy pequeñas lo que añade la extensión supera al ahorro (`test/fixtures/instanced.js`: 2,9 KB raw → 4,5 KB con meshopt).
 
@@ -403,6 +403,17 @@ Requiere Node ≥ 22 y **pnpm** (versión fijada en `packageManager`; ejecuta `c
 pnpm install --frozen-lockfile
 pnpm test
 MESHCODE_OLLAMA_MODEL=dolphin3 pnpm test   # además prueba un modelo local real (lento, opcional)
+```
+
+Estructura del código:
+
+```
+src/core/2d/   imágenes desde código: image (fuentes canvas/SVG/HTML, sprite sheets), rig2d, tex2d, svg2d (export vectorial)
+src/core/3d/   modelos desde código: glb (ejecutar y exportar), decompile, engines (Godot/Unity), fidelity (IoU), views
+src/core/ai/   llm (bucle generar → ejecutar → reparar → criticar), llm-anthropic
+src/           cli.mjs y browser.mjs (Chrome headless para la CLI)
+web/src/       editor; web/runtime/ el sandbox: main.js enruta mensajes a view3d.js y view2d.js
+examples/      3d/ y 2d/
 ```
 
 Los tests de IA usan un servidor simulado con respuestas guionizadas (compatible con OpenAI y con Anthropic), así que son deterministas y no necesitan clave.

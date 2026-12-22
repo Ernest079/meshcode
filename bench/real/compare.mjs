@@ -21,8 +21,8 @@ const covered = (/** @type {Buffer} */ px, /** @type {number} */ i) => BACKGROUN
 export async function compareModels(a, b, sheet) {
   [a, b] = [path.resolve(a), path.resolve(b)];
   const views = await withPage({ a: path.dirname(a), b: path.dirname(b) }, (page) => page.evaluate(async (urls) => {
-    const core = await import('/meshcode/core/glb.js');
-    const { renderViews } = await import('/meshcode/core/views.js');
+    const core = await import('/meshcode/core/3d/glb.js');
+    const { renderViews } = await import('/meshcode/core/3d/views.js');
     return Promise.all(urls.map(async (u) => renderViews(await core.loadModelURL(u))));
   }, [`/a/${encodeURIComponent(path.basename(a))}`, `/b/${encodeURIComponent(path.basename(b))}`]));
 

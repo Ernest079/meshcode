@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { generate, refine } from './core/llm.js';
+import { generate, refine } from './core/ai/llm.js';
 
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 // three's exports map hides package.json; resolve the CJS build and walk up.
@@ -117,7 +117,7 @@ export async function buildFile(modelPath) {
   await access(abs); // fail fast with ENOENT instead of a browser fetch error
   return withPage({ model: path.dirname(abs) }, async (page) => {
     const r = await page.evaluate(async (name) => {
-      const core = await import('/meshcode/core/glb.js');
+      const core = await import('/meshcode/core/3d/glb.js');
       const mod = await import(`/model/${encodeURIComponent(name)}`);
       const root = await core.runModule(mod);
       return { b64: globalThis.__toB64(await core.exportGLB(root)), stats: core.sceneStats(root) };
@@ -133,7 +133,7 @@ export async function buildFile(modelPath) {
  */
 export async function inspectGLB(glb) {
   return withPage({}, (page) => page.evaluate(async (b64) => {
-    const core = await import('/meshcode/core/glb.js');
+    const core = await import('/meshcode/core/3d/glb.js');
     return core.sceneStats(await core.loadGLB(globalThis.__fromB64(b64)));
   }, Buffer.from(glb).toString('base64')));
 }
@@ -148,8 +148,8 @@ export async function verifyFiles(a, b) {
   await Promise.all([access(A), access(B)]);
   const url = (/** @type {string} */ root, /** @type {string} */ f) => `/${root}/${encodeURIComponent(path.basename(f))}`;
   return withPage({ a: path.dirname(A), b: path.dirname(B) }, (page) => page.evaluate(async ([ua, ub]) => {
-    const core = await import('/meshcode/core/glb.js');
-    const { materialDiff, silhouetteIoU } = await import('/meshcode/core/fidelity.js');
+    const core = await import('/meshcode/core/3d/glb.js');
+    const { materialDiff, silhouetteIoU } = await import('/meshcode/core/3d/fidelity.js');
     const [ma, mb] = await Promise.all([core.loadModelURL(ua), core.loadModelURL(ub)]);
     return { ...silhouetteIoU(ma, mb), materials: materialDiff(ma, mb), a: core.sceneStats(ma), b: core.sceneStats(mb) };
   }, [url('a', A), url('b', B)]));
@@ -164,8 +164,8 @@ export async function decompileFile(glbPath, outPath) {
   const outDir = path.dirname(path.resolve(outPath));
   const base = path.basename(outPath).replace(/\.[cm]?js$/, '');
   const r = await withPage({}, (page) => page.evaluate(async ({ b64, base, source }) => {
-    const core = await import('/meshcode/core/glb.js');
-    const { decompile } = await import('/meshcode/core/decompile.js');
+    const core = await import('/meshcode/core/3d/glb.js');
+    const { decompile } = await import('/meshcode/core/3d/decompile.js');
     return decompile(await core.loadGLB(globalThis.__fromB64(b64)), { textureFile: (i, ext) => `${base}.tex${i}.${ext}`, source });
   }, { b64: glb.toString('base64'), base, source: path.basename(glbPath) }));
   await Promise.all(r.textures.map((t) => writeFile(path.join(outDir, t.file), Buffer.from(t.data, 'base64'))));
@@ -181,7 +181,7 @@ export async function decompileFile(glbPath, outPath) {
 export async function buildImageFile(input, type, quality = 0.92, clip = undefined, scale = 1) {
   const code = await readFile(input, 'utf8');
   const r = await withPage({}, (page) => page.evaluate(async ({ code, type, quality, clip, scale }) => {
-    const img = await import('/meshcode/core/image.js');
+    const img = await import('/meshcode/core/2d/image.js');
     const out = await img.renderImage(code, { clip, scale });
     return {
       b64: globalThis.__toB64(await img.encodeImage(out.canvas, type, quality)),
@@ -201,8 +201,8 @@ export async function buildImageFile(input, type, quality = 0.92, clip = undefin
 export async function buildSvgFile(input, clip = undefined) {
   const code = await readFile(input, 'utf8');
   return withPage({}, (page) => page.evaluate(async ({ code, clip }) => {
-    const { loadImageSource } = await import('/meshcode/core/image.js');
-    const { svgSheet } = await import('/meshcode/core/svg2d.js');
+    const { loadImageSource } = await import('/meshcode/core/2d/image.js');
+    const { svgSheet } = await import('/meshcode/core/2d/svg2d.js');
     const src = await loadImageSource(code);
     const svg = await svgSheet(src, clip);
     const count = (/** @type {RegExp} */ re) => (svg.match(re) ?? []).length;
@@ -224,8 +224,8 @@ export async function exportEngineFile(input, engine) {
   await access(abs);
   return withPage({ model: path.dirname(abs) }, (page) => page.evaluate(async ({ file, engine }) => {
     const THREE = await import('three');
-    const core = await import('/meshcode/core/glb.js');
-    const engines = await import('/meshcode/core/engines.js');
+    const core = await import('/meshcode/core/3d/glb.js');
+    const engines = await import('/meshcode/core/3d/engines.js');
     const root = await core.loadModelURL(`/model/${encodeURIComponent(file)}`);
     const out = (engine === 'godot' ? engines.toGodot : engines.toUnity)(root, { source: file });
     /** @type {{ name: string, min: number[], max: number[] }[]} */
@@ -254,12 +254,12 @@ function aiTools(page, mode) {
     run: (/** @type {string} */ code) => page.evaluate(async ({ code, mode }) => {
       try {
         if (mode === '2d') {
-          const img = await import('/meshcode/core/image.js');
+          const img = await import('/meshcode/core/2d/image.js');
           const out = await img.renderImage(code);
           globalThis.__last = out.canvas;
           return { empty: img.coverage(out.canvas) === 0 };
         }
-        const core = await import('/meshcode/core/glb.js');
+        const core = await import('/meshcode/core/3d/glb.js');
         globalThis.__last = await core.runSource(code);
         return { empty: core.sceneStats(globalThis.__last).triangles === 0 };
       } catch (e) {
@@ -267,13 +267,13 @@ function aiTools(page, mode) {
       }
     }, { code, mode }).catch(fail),
     capture: () => page.evaluate(async (mode) => {
-      const views = await import('/meshcode/core/views.js');
-      return mode === '2d' ? views.imageView(globalThis.__last) : views.renderViews(globalThis.__last);
+      if (mode === '2d') return (await import('/meshcode/core/2d/image.js')).imageView(globalThis.__last);
+      return (await import('/meshcode/core/3d/views.js')).renderViews(globalThis.__last);
     }, mode),
     verify: (/** @type {string} */ code) => page.evaluate(async (code) => {
       try {
-        const core = await import('/meshcode/core/glb.js');
-        const { materialDiff, silhouetteIoU } = await import('/meshcode/core/fidelity.js');
+        const core = await import('/meshcode/core/3d/glb.js');
+        const { materialDiff, silhouetteIoU } = await import('/meshcode/core/3d/fidelity.js');
         const root = await core.runSource(code);
         return { mean: silhouetteIoU(globalThis.__orig, root).mean, materials: materialDiff(globalThis.__orig, root) };
       } catch (e) {
@@ -303,8 +303,8 @@ export async function refineGLB(glbPath, opts) {
   const glb = await readFile(glbPath);
   return withPage({}, async (page) => {
     const code = await page.evaluate(async ({ b64, source }) => {
-      const core = await import('/meshcode/core/glb.js');
-      const { decompile } = await import('/meshcode/core/decompile.js');
+      const core = await import('/meshcode/core/3d/glb.js');
+      const { decompile } = await import('/meshcode/core/3d/decompile.js');
       globalThis.__orig = await core.loadGLB(globalThis.__fromB64(b64));
       return (await decompile(globalThis.__orig, { inlineTextures: true, source })).code;
     }, { b64: glb.toString('base64'), source: path.basename(glbPath) });

@@ -39,7 +39,7 @@ after(async () => {
 });
 
 test('default example renders and its exported GLB matches the CLI build', async () => {
-  const cli = (await buildFile('examples/torch.js')).stats;
+  const cli = (await buildFile('examples/3d/torch.js')).stats;
   await statsReady(cli.triangles.toLocaleString('en'));
   assert.equal(await stat('meshes').textContent(), String(cli.meshes));
   assert.equal(await stat('drawCalls').textContent(), String(cli.meshes), 'one draw call per mesh (instancing included)');

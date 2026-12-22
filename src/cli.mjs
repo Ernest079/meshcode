@@ -3,8 +3,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { buildFile, buildImageFile, buildSvgFile, decompileFile, exportEngineFile, generateWithLLM, inspectGLB, refineGLB, verifyFiles } from './browser.mjs';
-import { detectKind } from './core/image.js';
-import { DEFAULT_BASE_URL, DEFAULT_CLAUDE_MODEL, listModels } from './core/llm.js';
+import { detectKind } from './core/2d/image.js';
+import { DEFAULT_BASE_URL, DEFAULT_CLAUDE_MODEL, listModels } from './core/ai/llm.js';
 import { meshoptGLB } from './optimize.mjs';
 
 const USAGE = `meshcode — 3D models as code ↔ GLB
@@ -48,7 +48,7 @@ const extname = (/** @type {string} */ f) => (f.match(/\.[^./]+$/)?.[0] ?? '').t
 const mats = (/** @type {string[]} */ d) => (d.length ? `materials: ${d.length} differences` : 'materials: identical');
 const iou = (/** @type {{ mean: number, min: number }} */ r) => `silhouette IoU mean ${r.mean.toFixed(4)}, min ${r.min.toFixed(4)}`;
 
-/** @param {Record<string, string | boolean | undefined>} values @returns {Promise<import('./core/llm.js').LLM>} */
+/** @param {Record<string, string | boolean | undefined>} values @returns {Promise<import('./core/ai/llm.js').LLM>} */
 async function llmConfig(values) {
   const provider = values.provider ?? 'openai';
   if (provider !== 'openai' && provider !== 'anthropic') throw new Error(`--provider must be openai or anthropic, got "${provider}"`);
