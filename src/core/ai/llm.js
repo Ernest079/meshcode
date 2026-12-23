@@ -23,6 +23,12 @@ Optional animation of rigid parts (only when asked): sampled into keyframes and 
   export const duration = 2; // seconds, loops
   export const animate = (root, t) => { root.getObjectByName('lid').rotation.x = -Math.sin((Math.PI * t) / duration); };
   animate sets absolute position/rotation/scale from t (no increments); find parts by name; t = 0 is the rest pose.
+  Several clips (characters: idle, walk, attack…): each clip starts from the built pose; the first clip at t = 0 is the rest pose.
+  export const clips = { idle: { duration: 2 }, walk: { duration: 1 } };
+  export const animate = (root, t, clip) => { if (clip === 'walk') root.getObjectByName('hip_L').rotation.x = 0.4 * Math.sin(2 * Math.PI * t); };
+  Characters: one Group per joint, placed at the joint and moved by animate. Skinned meshes (THREE.SkinnedMesh + Bone + Skeleton) also work.
+  Only transforms animate (no colour or opacity over time): to make an effect part appear or vanish, scale it to 0.001 instead.
+  Effects (fire, smoke, magic): soft canvas textures on crossed quads (transparent, depthWrite false, DoubleSide), many particles, each moved and scaled by animate.
 Rules:
 - No imports and no network: use only the THREE argument. Textures are drawn on a canvas (document.createElement('canvas')) and wrapped in THREE.CanvasTexture; set colorSpace = THREE.SRGBColorSpace on colour maps.
 - Metres, Y up; the model stands on y = 0, centred on x and z. Give each part a mesh.name.

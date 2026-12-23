@@ -7,13 +7,17 @@ import { basicSetup, EditorView } from 'codemirror';
 import walkCode from '../../examples/2d/adventurer-walk.js?raw';
 import slimeCode from '../../examples/2d/bouncy-slime-rig.js?raw';
 import cobbleCode from '../../examples/2d/cobblestone-texture.js?raw';
+import vfxCode from '../../examples/2d/combat-vfx.js?raw';
 import iconsCode from '../../examples/2d/item-icons.svg?raw';
 import parallaxCode from '../../examples/2d/parallax-layers.js?raw';
 import uiCode from '../../examples/2d/ui-kit.html?raw';
+import adventurerCode from '../../examples/3d/adventurer.js?raw';
 import barrelCode from '../../examples/3d/barrel.js?raw';
 import chestCode from '../../examples/3d/chest.js?raw';
 import dungeonCode from '../../examples/3d/dungeon-kit.js?raw';
+import fireballCode from '../../examples/3d/fireball.js?raw';
 import forestCode from '../../examples/3d/forest.js?raw';
+import skinnedCode from '../../examples/3d/skinned-character.js?raw';
 import spaceshipCode from '../../examples/3d/spaceship.js?raw';
 import torchCode from '../../examples/3d/torch.js?raw';
 import { detectKind } from '../../src/core/2d/image.js';
@@ -28,12 +32,16 @@ const EXAMPLES = {
   forest: { mode: '3d', code: forestCode },
   spaceship: { mode: '3d', code: spaceshipCode },
   dungeon: { mode: '3d', code: dungeonCode },
+  adventurer: { mode: '3d', code: adventurerCode },
+  skinned: { mode: '3d', code: skinnedCode },
+  fireball: { mode: '3d', code: fireballCode },
   slime: { mode: '2d', code: slimeCode },
   walk: { mode: '2d', code: walkCode },
   cobble: { mode: '2d', code: cobbleCode },
   parallax: { mode: '2d', code: parallaxCode },
   icons: { mode: '2d', code: iconsCode },
   ui: { mode: '2d', code: uiCode },
+  vfx: { mode: '2d', code: vfxCode },
 };
 /** @type {Record<Mode, string>} */
 const DEFAULT_CODE = { '3d': torchCode, '2d': walkCode };
@@ -49,6 +57,7 @@ const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.qu
 const viewer = /** @type {HTMLIFrameElement} */ ($('#viewer'));
 const formatSelect = /** @type {HTMLSelectElement} */ ($('#format'));
 const clipSelect2d = /** @type {HTMLSelectElement} */ ($('#clip-2d'));
+const clipSelect3d = /** @type {HTMLSelectElement} */ ($('#clip-3d'));
 const playBtn2d = /** @type {HTMLButtonElement} */ ($('#play-2d'));
 const smoothBtn2d = /** @type {HTMLButtonElement} */ ($('#smooth-2d'));
 const sheetBtn2d = /** @type {HTMLButtonElement} */ ($('#sheet-2d'));
@@ -244,6 +253,14 @@ window.addEventListener('message', async (event) => {
       for (const key of ['meshes', 'instances', 'triangles']) $(`[data-stat="${key}"]`).textContent = Number(msg.stats[key]).toLocaleString('en');
       $('[data-stat="drawCalls"]').textContent = String(msg.drawCalls);
       $('[data-stat="glbKB"]').textContent = kb(msg.glbBytes);
+      { // more than one clip: pick which one the preview plays
+        const clips = /** @type {string[]} */ (msg.clips ?? []);
+        clipSelect3d.hidden = clips.length < 2;
+        if (clips.length >= 2) {
+          clipSelect3d.replaceChildren(...clips.map((c) => new Option(c, c)));
+          if (msg.clip) clipSelect3d.value = msg.clip;
+        }
+      }
       break;
     case 'stats2d': {
       kind2d = msg.kind;
@@ -351,6 +368,7 @@ function syncView2d(state) {
 }
 
 clipSelect2d.addEventListener('change', () => post({ type: 'setClip', clip: clipSelect2d.value }));
+clipSelect3d.addEventListener('change', () => post({ type: 'setClip3d', clip: clipSelect3d.value }));
 playBtn2d.addEventListener('click', () => post({ type: 'setPlaying', playing: !playing2d }));
 smoothBtn2d.addEventListener('click', () => post({ type: 'setSmooth', mode: smooth2d === 'smooth' ? 'crisp' : 'smooth' }));
 sheetBtn2d.addEventListener('click', () => post({ type: 'setSheetView', sheet: !sheetView2d }));

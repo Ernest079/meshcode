@@ -61,6 +61,16 @@ const clock = new THREE.Clock();
 /** @type {THREE.Object3D | null} */
 let imported = null; // last imported GLB: the reference for AI refine checks
 let pendingStats = false;
+/** @type {string | null} */
+let clip3d = null; // the animation clip being played
+
+/** Play clip3d from its start, stop the others. */
+function playClip() {
+  if (!mixer || !current) return;
+  mixer.stopAllAction();
+  const clip = current.animations.find((a) => a.name === clip3d);
+  if (clip) mixer.clipAction(clip).play();
+}
 
 function resize() {
   const { innerWidth: w, innerHeight: h } = window;
@@ -156,8 +166,10 @@ function show(root) {
   }
   mixer?.stopAllAction();
   mixer = root.animations.length ? new THREE.AnimationMixer(root) : null;
-  for (const clip of root.animations) mixer?.clipAction(clip).play();
+  // One clip at a time (several would blend): the one picked before, if this model still has it.
+  if (!root.animations.some((a) => a.name === clip3d)) clip3d = root.animations[0]?.name ?? null;
   current = root;
+  playClip();
   highlight([]);
   scene.add(root);
   frame(root);
@@ -173,7 +185,8 @@ function loop() {
     pendingStats = false;
     const stats = sceneStats(current);
     exportGLB(current)
-      .then((glb) => send({ type: 'stats', stats, drawCalls: renderer.info.render.calls - 1, glbBytes: glb.byteLength }))
+      .then((glb) => send({ type: 'stats', stats, drawCalls: renderer.info.render.calls - 1, glbBytes: glb.byteLength,
+        clips: current?.animations.map((a) => a.name) ?? [], clip: clip3d }))
       .catch((err) => send({ type: 'error', message: `export: ${err.message}` }));
   }
 }
@@ -209,6 +222,12 @@ export function highlightRange(from, to) {
   highlight(found);
 }
 
+/** Preview bar: play another animation clip. @param {string} name */
+export function setClip3d(name) {
+  clip3d = name;
+  playClip();
+}
+
 /** @param {boolean} dark */
 export function setTheme3d(dark) {
   scene.background = new THREE.Color(dark ? 0x111318 : 0xf2f3f5);
@@ -217,14 +236,22 @@ export function setTheme3d(dark) {
 /** @param {'glb' | 'godot' | 'unity'} format */
 export async function export3d(format) {
   if (!current) throw new Error('nothing to export yet');
-  if (format === 'glb') {
-    const glb = await exportGLB(current);
-    send({ type: 'file', buffer: glb, filename: `${current.name || 'model'}.glb`, mime: 'model/gltf-binary' }, [glb]);
-    return;
+  const root = current;
+  // Stopping the mixer puts every node back in its rest pose: exports never freeze a mid-animation frame.
+  mixer?.stopAllAction();
+  root.updateMatrixWorld(true);
+  try {
+    if (format === 'glb') {
+      const glb = await exportGLB(root);
+      send({ type: 'file', buffer: glb, filename: `${root.name || 'model'}.glb`, mime: 'model/gltf-binary' }, [glb]);
+      return;
+    }
+    const out = (format === 'godot' ? toGodot : toUnity)(root);
+    const buffer = new TextEncoder().encode(out.code).buffer;
+    send({ type: 'file', buffer, filename: out.filename, mime: 'text/plain', warnings: out.warnings }, [buffer]);
+  } finally {
+    playClip();
   }
-  const out = (format === 'godot' ? toGodot : toUnity)(current);
-  const buffer = new TextEncoder().encode(out.code).buffer;
-  send({ type: 'file', buffer, filename: out.filename, mime: 'text/plain', warnings: out.warnings }, [buffer]);
 }
 
 /** Import GLB: decompile it to code and keep it as the reference for AI refine. @param {ArrayBuffer} buffer @param {string} name */
@@ -237,7 +264,13 @@ export async function import3d(buffer, name) {
 /** AI visual critique: the current model from four angles. */
 export function capture3d() {
   if (!current) throw new Error('nothing rendered yet');
-  return renderViews(current);
+  mixer?.stopAllAction(); // rest pose, like the export
+  current.updateMatrixWorld(true);
+  try {
+    return renderViews(current);
+  } finally {
+    playClip();
+  }
 }
 
 /** AI refine: compare a candidate with the imported GLB, off screen. @param {string} code */
@@ -251,5 +284,6 @@ export async function verify3d(code) {
 export const viewer3d = {
   camera,
   current: () => current,
+  clip: () => clip3d,
   highlighted: () => highlighted.map((o) => o.name),
 };

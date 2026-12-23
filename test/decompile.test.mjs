@@ -124,9 +124,36 @@ for (const file of readdirSync('examples/3d').filter((f) => f.endsWith('.js'))) 
   test(`examples/3d/${file}: decompile is faithful`, async () => {
     const dir = await tmp();
     const name = file.replace(/\.js$/, '');
-    const r = await decompileFile(await glbOf(`examples/3d/${file}`, dir, name), path.join(dir, `${name}.out.js`));
+    const glb = await glbOf(`examples/3d/${file}`, dir, name);
+    const r = await decompileFile(glb, path.join(dir, `${name}.out.js`));
     assertFaithful(r);
     // Animations are not decompiled yet: said out loud, not dropped silently.
-    assert.deepEqual(r.warnings, file === 'chest.js' ? ['1 animation(s) dropped: not converted to code yet'] : []);
+    const buf = await readFile(glb), anims = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString()).animations?.length ?? 0;
+    assert.deepEqual(r.warnings, anims ? [`${anims} animation(s) dropped: not converted to code yet`] : []);
   });
 }
+
+test('skinned mesh: skeleton, weights and bind matrices come back, and the rebuilt mesh deforms the same', async () => {
+  const dir = await tmp();
+  const r = await decompileFile(await glbOf('examples/3d/skinned-character.js', dir, 'skinned'), path.join(dir, 'skinned.out.js'));
+  assert.equal(r.summary.skinnedMesh, 1);
+  assertFaithful(r);
+  const code = await readFile(path.join(dir, 'skinned.out.js'), 'utf8');
+  assert.match(code, /new THREE\.SkinnedMesh\(/);
+  assert.match(code, /\.bind\(new THREE\.Skeleton\(\[/);
+  assert.equal((code.match(/new THREE\.Bone\(\)/g) ?? []).length, 17, 'every bone');
+  assert.match(code, /'u16'/, 'bone indices stay integers');
+});
+
+test('a mesh with more indices than the call stack holds decompiles (no spread into Math.max)', async () => {
+  const dir = await tmp();
+  const model = path.join(dir, 'dense.js');
+  await writeFile(model, `export default (THREE) => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.TorusKnotGeometry(0.5, 0.15, 600, 64), new THREE.MeshStandardMaterial()));
+    return g;
+  };`); // 230k indices
+  const r = await decompileFile(await glbOf(model, dir, 'dense'), path.join(dir, 'dense.out.js'));
+  assert.equal(r.summary.data, 1);
+  assertFaithful(r);
+});

@@ -417,3 +417,33 @@ test('animate export: the preview plays it and the exported GLB carries it', asy
     await p.close();
   }
 });
+
+test('3D clips: the preview bar lists them, switching plays the other clip, and export keeps every clip in the rest pose', async () => {
+  const p = await context.newPage();
+  try {
+    await p.goto(server.url);
+    const select = p.locator('#clip-3d');
+    assert.equal(await select.isHidden(), true, 'hidden while the model has fewer than two clips');
+    await p.selectOption('#examples', 'adventurer');
+    await select.waitFor({ state: 'visible', timeout: 20000 });
+    assert.deepEqual(await select.locator('option').allTextContents(), ['idle', 'walk', 'wave']);
+    const viewer = /** @type {import('playwright-core').Frame} */ (p.frames().find((f) => f !== p.mainFrame()));
+    await select.selectOption('wave');
+    await viewer.waitForFunction(() => globalThis.meshcodeViewer.clip() === 'wave', null, { timeout: 5000 });
+    // Waving lifts the right arm well above its rest angle.
+    await viewer.waitForFunction(() => Math.abs(globalThis.meshcodeViewer.current().getObjectByName('shoulder_R').rotation.z) > 1, null, { timeout: 5000 });
+
+    const [download] = await Promise.all([p.waitForEvent('download'), p.click('#export')]);
+    const glb = new Uint8Array(await readFile(/** @type {string} */ (await download.path())));
+    const report = await validator.validateBytes(glb);
+    assert.equal(report.issues.numErrors, 0);
+    assert.equal(report.info.animationCount, 3);
+    assert.equal(await viewer.evaluate(() => globalThis.meshcodeViewer.clip()), 'wave', 'exporting does not reset the clip');
+    // The exported nodes hold the rest pose (idle at t = 0), not the frame that was on screen.
+    const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + new DataView(glb.buffer).getUint32(12, true))));
+    const shoulder = json.nodes.find((/** @type {{ name: string }} */ n) => n.name === 'shoulder_R');
+    assert.ok(Math.abs(shoulder.rotation?.[2] ?? 0) < 0.1, `rest pose, got ${JSON.stringify(shoulder.rotation)}`);
+  } finally {
+    await p.close();
+  }
+});

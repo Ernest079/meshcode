@@ -5,7 +5,7 @@
 // This file only routes the editor's messages: the 3D side lives in view3d.js, the 2D side in view2d.js.
 import { send } from './send.js';
 // view3d first: its canvas goes into <body> before the 2D preview's, as before the split.
-import { capture3d, export3d, highlightRange, import3d, run3d, setTheme3d, setVisible3d, verify3d, viewer3d } from './view3d.js';
+import { capture3d, export3d, highlightRange, import3d, run3d, setClip3d, setTheme3d, setVisible3d, verify3d, viewer3d } from './view3d.js';
 import { capture2d, control2d, export2d, run2d, setTheme2d, setVisible2d, state2d } from './view2d.js';
 
 const FORMATS_3D = ['glb', 'godot', 'unity'];
@@ -31,6 +31,8 @@ addEventListener('message', async (event) => {
     } else if (msg.type === 'theme') {
       setTheme3d(msg.dark);
       setTheme2d(msg.dark);
+    } else if (msg.type === 'setClip3d') {
+      setClip3d(String(msg.clip));
     } else if (['setClip', 'setSmooth', 'setPlaying', 'setSheetView'].includes(msg.type)) {
       await control2d(msg);
     } else if (msg.type === 'export') {

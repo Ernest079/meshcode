@@ -201,6 +201,7 @@ export function toGodot(root, opts = {}) {
     const any = /** @type {any} */ (o);
     lines.push('');
     if (any.isMesh) {
+      if (any.isSkinnedMesh) warnings.push(`${o.name || id}: skinning not exported (static mesh in its bind pose): export GLB, which Godot and Unity import with its skeleton`);
       if (Array.isArray(any.material)) warnings.push(`${o.name || id}: multi-material mesh, first material used`);
       const m = [any.material].flat()[0];
       const inst = any.isInstancedMesh ? /** @type {THREE.InstancedMesh} */ (o) : null;
@@ -242,7 +243,7 @@ export function toGodot(root, opts = {}) {
       if (any.isPointLight) lines.push(`${id}.omni_range = ${num(any.distance || 20)}`);
       if (any.isSpotLight) lines.push(`${id}.spot_range = ${num(any.distance || 20)}`, `${id}.spot_angle = ${num(THREE.MathUtils.radToDeg(any.angle))}`);
     } else {
-      if (!any.isGroup && o.type !== 'Object3D' && o.type !== 'Scene') warnings.push(`${o.name || id}: ${o.type} exported as an empty Node3D`);
+      if (!any.isGroup && !any.isBone && o.type !== 'Object3D' && o.type !== 'Scene') warnings.push(`${o.name || id}: ${o.type} exported as an empty Node3D`);
       lines.push(`var ${id} := Node3D.new()`);
     }
     if (o.name) lines.push(`${id}.name = ${JSON.stringify(o.name)}`);
@@ -395,6 +396,7 @@ export function toUnity(root, opts = {}) {
     lines.push('');
     lines.push(`var ${id} = Node(${name}, ${parent}, ${v3(o.position.toArray())}, ${quat(q)}, ${scale(o.scale)});`);
     if (any.isMesh) {
+      if (any.isSkinnedMesh) warnings.push(`${o.name || id}: skinning not exported (static mesh in its bind pose): export GLB, which Godot and Unity import with its skeleton`);
       if (Array.isArray(any.material)) warnings.push(`${o.name || id}: multi-material mesh, first material used`);
       const m = [any.material].flat()[0];
       const geo = mesh(any.geometry, m), mat = material(m);
@@ -415,7 +417,7 @@ export function toUnity(root, opts = {}) {
     } else if (any.isPointLight || any.isSpotLight || any.isDirectionalLight) {
       const type = any.isPointLight ? 'Point' : any.isSpotLight ? 'Spot' : 'Directional';
       lines.push(`AddLight(${id}, LightType.${type}, ${hex(any.color)}, ${f(any.intensity)}, ${f(any.distance || 20)}, ${f(any.isSpotLight ? THREE.MathUtils.radToDeg(any.angle) * 2 : 0)}); // intensity units differ: tune it`);
-    } else if (!any.isGroup && o.type !== 'Object3D' && o.type !== 'Scene') {
+    } else if (!any.isGroup && !any.isBone && o.type !== 'Object3D' && o.type !== 'Scene') {
       warnings.push(`${o.name || id}: ${o.type} exported as an empty GameObject`);
     }
     return id;

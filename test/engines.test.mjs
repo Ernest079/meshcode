@@ -3,7 +3,7 @@
 // checked structurally, and its embedded mesh data must face the right way after the Z mirror.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -43,8 +43,14 @@ for (const model of MODELS) {
       if (r.meshes[i].kind === 'data') assert.equal(have.triangles, want.triangles, `${at}: triangles`);
       else assert.ok(have.triangles >= want.triangles, `${at}: primitive has fewer triangles`);
     });
-    // Animations only travel in the GLB: the script says so instead of dropping them silently.
-    assert.deepEqual(r.warnings, model === 'examples/3d/chest.js' ? ['1 animation(s) not included here: export GLB, which Godot and Unity import with its animations'] : []);
+    // Animations and skinning only travel in the GLB: the script says so instead of dropping them silently.
+    const src = readFileSync(model, 'utf8');
+    const animated = /^export (const|function) animate\b/m.test(src), skinned = /new THREE\.SkinnedMesh\(/.test(src);
+    const anim = (/** @type {string} */ w) => /^\d+ animation\(s\) not included here: export GLB/.test(w);
+    const skin = (/** @type {string} */ w) => / skinning not exported \(static mesh in its bind pose\)/.test(w);
+    assert.equal(r.warnings.filter(anim).length, animated ? 1 : 0, 'animation warning');
+    assert.equal(r.warnings.filter(skin).length, skinned ? 1 : 0, 'skinning warning');
+    assert.deepEqual(r.warnings.filter((w) => !anim(w) && !skin(w)), []);
   });
 }
 

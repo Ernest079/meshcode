@@ -30,6 +30,7 @@ El proyecto tiene dos partes:
 - [x] 3.10. GIF de demo en el README
 - [x] 3.11. Modelo ↔ código: clic en una pieza para seleccionar su código, cursor para marcar piezas
 - [x] 3.12. Animación 3D desde código (piezas rígidas → keyframes en el GLB)
+- [x] 3.13. Personajes y VFX: animación con varios clips, mallas con skinning, ejemplos de humanos y efectos
 - [x] 4. Juego de benchmark en tres variantes (estudio controlado + con assets reales)
 - [ ] 5. Arnés de medición (PC hecho, Android pendiente)
 - [ ] 6. Análisis, gráficas, release + DOI -->
@@ -49,7 +50,7 @@ meshcode es un editor donde un modelo 3D o una imagen 2D **es un archivo pequeñ
 | **GLB → código** | **Import GLB** (o soltar un `.glb` en cualquier parte) convierte un modelo en código editable y comprueba que ese código reconstruye el mismo modelo. |
 | **Imágenes 2D desde código** | Canvas, SVG o HTML/CSS → imágenes, sprite sheets y clips de animación. |
 | **Modelo ↔ código** | Haz clic en una pieza de la vista previa para seleccionar el código que la creó; mueve el cursor en el código para marcar las piezas que crea ese bloque. |
-| **Animación** | Un export `animate` mueve piezas en el tiempo; se exporta como animación glTF. |
+| **Animación** | Un export `animate` mueve piezas o huesos en el tiempo, en un clip o en varios (idle, walk…); cada uno se exporta como animación glTF. |
 | **Share** | Un enlace que contiene el código (comprimido en la URL). No se sube nada. |
 | **IA (opcional)** | Genera o edita código a partir de una descripción, con un modelo local (Ollama, LM Studio…) o tu propia API key. |
 
@@ -64,7 +65,7 @@ meshcode es un editor donde un modelo 3D o una imagen 2D **es un archivo pequeñ
 7. **Share** copia un enlace con tu código dentro. En itch.io el enlace abre meshcode en su propia página (itch.io no le pasa al juego los datos del enlace); si el navegador bloquea la copia ahí, el enlace aparece en un cuadro para copiarlo a mano.
 8. Opcional: **AI** abre una barra para escribir lo que quieres; el proveedor se configura en **Settings** (ver [IA](#ia-opcional)).
 
-Distribución: arrastra el título **⠿ Code** o **⠿ Preview** a cualquier lado (o usa el selector), arrastra el divisor para cambiar el tamaño y elige tema claro u oscuro. En 2D, la barra de la vista previa elige el clip de animación, lo pausa, cambia entre filtrado suave y nítido (pixel art) y muestra el sprite sheet completo. Tu último código de cada modo se guarda en este navegador.
+Distribución: arrastra el título **⠿ Code** o **⠿ Preview** a cualquier lado (o usa el selector), arrastra el divisor para cambiar el tamaño y elige tema claro u oscuro. La barra de la vista previa elige el clip de animación de un modelo 3D que tenga varios. En 2D, elige el clip, lo pausa, cambia entre filtrado suave y nítido (pixel art) y muestra el sprite sheet completo. Tu último código de cada modo se guarda en este navegador.
 
 Un modelo 3D es un módulo ES cuyo export por defecto recibe `THREE` y devuelve cualquier `Object3D`:
 
@@ -286,7 +287,19 @@ export const animate = (root, t) => {
 export default (THREE) => { /* … */ };
 ```
 
-Solo se animan posición/rotación/escala de los nodos (sin esqueletos, ni por instancia, ni materiales). Los scripts de Godot/Unity no llevan la animación: exporta GLB para eso. Las animaciones de un GLB importado aún no se convierten en código.
+**Varios clips** (idle, caminar, atacar… de un personaje): exporta `clips` en vez de `duration`, y `animate` recibe el nombre del clip. Cada clip sale como su propia animación glTF; la barra de la vista previa elige cuál se reproduce. Todos los clips parten de la pose que construyó la factory, y el primer clip en t = 0 es la pose de reposo que guardan los exports GLB, Godot y Unity.
+
+```js
+export const clips = { idle: { duration: 2.4 }, walk: { duration: 1, fps: 30 } };
+export const animate = (root, t, clip) => {
+  const step = Math.sin(2 * Math.PI * t / clips.walk.duration);
+  if (clip === 'walk') root.getObjectByName('hip_L').rotation.x = -0.4 * step;
+};
+```
+
+Los **personajes** pueden ser piezas rígidas sobre pivotes de articulación (un `Group` por articulación, ver `adventurer.js`) o una sola malla con skinning: `THREE.SkinnedMesh` + `Bone`s + `Skeleton`, con atributos `skinIndex`/`skinWeight` (ver `skinned-character.js`). En los dos casos `animate` solo rota y mueve nodos o huesos.
+
+Límites, de glTF: solo se anima posición/rotación/escala de nodos y huesos; no hay animación por instancia, de color ni de opacidad, ni sprites que miren a la cámara. Los efectos lo resuelven así: una partícula aparece o desaparece escalándola (a `0.001`, no a `0`, que algunos motores rechazan), cambia de color cruzando la escala de dos capas, y es una textura suave sobre quads cruzados para que se vea como volumen desde cualquier lado; ver `fireball.js`. Con varios clips, lo que mueve un clip queda con keyframes en todos, así los motores que conservan la última pose al cambiar de clip (Godot) nunca dejan una pieza atrás. Los scripts de Godot/Unity no llevan ni la animación ni el skinning (una malla con skinning sale estática, en su pose de bind): exporta GLB para eso, y los dos motores lo importan con su esqueleto y sus clips. Las animaciones de un GLB importado aún no se convierten en código; las mallas con skinning sí.
 
 ## Modo 2D: imágenes desde código
 
@@ -318,6 +331,9 @@ Modelos 3D originales en [`examples/3d/`](examples/3d/), cada uno muestra una t�
 | `forest.js` | PRNG con semilla (cambia `SEED`), muestreo por rechazo, terreno desplazado, 265 instancias en 5 draw calls |
 | `spaceship.js` | fuselaje torneado, alas extruidas desde un `Shape` 2D, brillo de motores sin iluminación (frente = −Z) |
 | `dungeon-kit.js` | piezas modulares en una grilla de 2 m, arco hecho con un `Shape` con hueco, UVs escaladas a metros |
+| `adventurer.js` | humanoide de piezas rígidas sobre pivotes de articulación con nombre (cadera → columna → hombro → codo…), 3 clips: idle, ciclo de caminata, saludo |
+| `skinned-character.js` | una sola malla con skinning sobre un esqueleto de 17 huesos: partes torneadas con pesos a lo largo de cadenas de huesos, textura de paleta para un solo draw call, clips idle y walk |
+| `fireball.js` | VFX de juego como los hacen los motores con partículas: ~200 sprites suaves (seis quads cruzados cada uno) con texturas de fuego, humo, brillo y chispa pintadas en canvas; un `fly` en bucle que suelta llama, humo y brasas, y un `impact` con destello, fuego que se enfría en humo, onda expansiva en el suelo, chispas que rebotan en el piso, brasas y cenizas |
 
 Cada ejemplo se verifica en CI: GLB válido (validador de Khronos) y `decompile` lo reconstruye con IoU de silueta 1,0 y materiales idénticos.
 
@@ -327,6 +343,7 @@ Ejemplos 2D en [`examples/2d/`](examples/2d/):
 |---|---|
 | `bouncy-slime-rig.js` | rig vectorial con pivotes jerárquicos, squash & stretch que conserva el volumen, resorte, 3 clips (idle, jump, happy) |
 | `adventurer-walk.js` | pixel art a 16×16, contorno calculado desde el canal alfa, escalado ×4 sin suavizado, sheet de caminata de 8 frames |
+| `combat-vfx.js` | sheets de efectos como clips: explosión (bola de fuego con gradiente que se enfría, onda expansiva, brasas), tajo de espada, chispa de golpe, humo; solo fundidos con alfa, así el SVG coincide con el PNG |
 | `cobblestone-texture.js` | piedras Voronoi sin costuras (las distancias dan la vuelta por los bordes), mortero y grano |
 | `parallax-layers.js` | 3 capas (cielo, montañas, colinas) como frames; crestas periódicas para que cada capa haga scroll sin cortes |
 | `item-icons.svg` | tres íconos que comparten gradientes SVG |

@@ -268,25 +268,34 @@ export async function decompile(scene, opts = {}) {
   /** @param {THREE.BufferGeometry} g */
   const geometryRef = (g) => {
     if (geoIds.has(g)) return geoIds.get(g);
-    const prim = detectPrimitive(g);
+    // A primitive call only rebuilds position, normal and uv: geometry with more (skin weights, colours…) stays data.
+    const plain = Object.keys(g.attributes).every((k) => k === 'position' || k === 'normal' || k === 'uv');
+    const prim = plain ? detectPrimitive(g) : null;
     let expr;
     if (prim) {
       expr = prim.code;
       summary[prim.kind] = (summary[prim.kind] ?? 0) + 1;
     } else {
-      // Lossless fallback: every attribute as float32 (dequantizes meshopt/KHR_mesh_quantization data).
+      // Lossless fallback: every attribute as float32 (dequantizes meshopt/KHR_mesh_quantization data),
+      // except bone indices, kept as integers like glTF JOINTS_0.
       const gid = `geo${geoIds.size}`;
       const parts = [];
       for (const [attrName, attr] of Object.entries(g.attributes)) {
-        const out = new Float32Array(attr.count * attr.itemSize);
+        const joints = attrName === 'skinIndex';
+        const out = new (joints ? Uint16Array : Float32Array)(attr.count * attr.itemSize);
         for (let i = 0; i < attr.count; i++) for (let c = 0; c < attr.itemSize; c++) out[i * attr.itemSize + c] = attr.getComponent(i, c);
-        parts.push(`${JSON.stringify(attrName)}: [${attr.itemSize}, '${base64(out)}']`);
+        parts.push(`${JSON.stringify(attrName)}: [${attr.itemSize}, '${base64(out)}'${joints ? ", 'u16'" : ''}]`);
       }
       let index = 'null';
       if (g.index) {
-        const ids = Array.from({ length: g.index.count }, (_, i) => /** @type {THREE.BufferAttribute} */ (g.index).getX(i));
-        const big = Math.max(...ids) > 65535;
-        index = `['${big ? 'u32' : 'u16'}', '${base64(big ? new Uint32Array(ids) : new Uint16Array(ids))}']`;
+        const ids = new Uint32Array(g.index.count);
+        let max = 0; // a loop, not Math.max(...ids): spreading a big index blows the call stack
+        for (let i = 0; i < ids.length; i++) {
+          ids[i] = g.index.getX(i);
+          if (ids[i] > max) max = ids[i];
+        }
+        const big = max > 65535;
+        index = `['${big ? 'u32' : 'u16'}', '${base64(big ? ids : Uint16Array.from(ids))}']`;
       }
       dataLines.push(`  ${gid}: { attributes: { ${parts.join(', ')} }, index: ${index} },`);
       expr = `geometry(data.${gid})`;
@@ -308,11 +317,16 @@ export async function decompile(scene, opts = {}) {
     return lines;
   };
 
+  /** Every emitted object's identifier: skeletons refer to their bones by it. @type {Map<THREE.Object3D, string>} */
+  const objIds = new Map();
+  /** @type {THREE.SkinnedMesh[]} */ const skinned = [];
+
   /** @param {THREE.Object3D} o @param {string | null} parent @returns {string} */
   const emit = (o, parent) => {
     const id = name(o.name, o.type.toLowerCase());
+    objIds.set(o, id);
     const mesh = /** @type {THREE.Mesh} */ (o);
-    if (mesh.isMesh && !(/** @type {any} */ (o)).isSkinnedMesh) {
+    if (mesh.isMesh) {
       if (Array.isArray(mesh.material)) warnings.push(`${o.name || id}: multi-material mesh, kept first material`);
       const mat = materialRef(Array.isArray(mesh.material) ? mesh.material[0] : mesh.material);
       const geo = geometryRef(mesh.geometry);
@@ -338,9 +352,15 @@ export async function decompile(scene, opts = {}) {
           sceneLines.push(`[${hexes.join(', ')}].forEach((hex, i) => ${id}.setColorAt(i, new THREE.Color(hex)));`);
         }
         summary.instancedMesh = (summary.instancedMesh ?? 0) + 1;
+      } else if (/** @type {THREE.SkinnedMesh} */ (o).isSkinnedMesh) {
+        sceneLines.push(`const ${id} = new THREE.SkinnedMesh(${geo}, ${mat});`);
+        skinned.push(/** @type {THREE.SkinnedMesh} */ (o)); // bound once its bones exist, see below
+        summary.skinnedMesh = (summary.skinnedMesh ?? 0) + 1;
       } else {
         sceneLines.push(`const ${id} = new THREE.Mesh(${geo}, ${mat});`);
       }
+    } else if (/** @type {THREE.Bone} */ (o).isBone) {
+      sceneLines.push(`const ${id} = new THREE.Bone();`);
     } else if (o.type === 'Group' || o.type === 'Object3D' || o.type === 'Scene') {
       sceneLines.push(`const ${id} = new THREE.Group();`);
     } else if (LIGHTS[o.type]) {
@@ -362,6 +382,21 @@ export async function decompile(scene, opts = {}) {
   // so build → decompile → build does not nest one more Group per round trip.
   const only = scene.children.length === 1 && scene.position.lengthSq() === 0 && scene.quaternion.w === 1 && scene.scale.x === 1 && scene.scale.y === 1 && scene.scale.z === 1;
   const rootId = emit(only ? scene.children[0] : scene, null);
+
+  // Skins: the bones (by identifier), their inverse bind matrices and the bind matrix, exactly as loaded.
+  for (const mesh of skinned) {
+    const id = objIds.get(mesh);
+    const { bones, boneInverses } = mesh.skeleton;
+    const missing = bones.filter((b) => !objIds.has(b)).length;
+    if (missing) {
+      warnings.push(`${mesh.name || id}: ${missing} bone(s) outside the exported tree, skinning dropped`);
+      continue;
+    }
+    const rows = boneInverses.map((m) => `  [${args(m.elements)}],`);
+    sceneLines.push(`// skeleton: bones, then their inverse bind matrices (column-major)`);
+    sceneLines.push(`${id}.bind(new THREE.Skeleton([${bones.map((b) => objIds.get(b)).join(', ')}], [\n${rows.join('\n')}\n].map((e) => new THREE.Matrix4().fromArray(e))), new THREE.Matrix4().fromArray([${args(mesh.bindMatrix.elements)}]));`);
+    if (mesh.bindMode !== THREE.AttachedBindMode) sceneLines.push(`${id}.bindMode = THREE.DetachedBindMode;`);
+  }
 
   const kinds = Object.entries(summary).map(([k, v]) => `${k} ×${v}`).join(', ') || 'no meshes';
   const out = [
@@ -386,14 +421,14 @@ export async function decompile(scene, opts = {}) {
       '  const b64 = (/** @type {string} */ s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;',
       '  const geometry = (/** @type {any} */ d) => {',
       '    const g = new THREE.BufferGeometry();',
-      '    for (const [k, [size, s]] of Object.entries(d.attributes)) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(b64(s)), size));',
+      '    for (const [k, [size, s, type]] of Object.entries(d.attributes)) g.setAttribute(k, new THREE.BufferAttribute(type === \'u16\' ? new Uint16Array(b64(s)) : new Float32Array(b64(s)), size));',
       '    if (d.index) g.setIndex(new THREE.BufferAttribute(d.index[0] === \'u32\' ? new Uint32Array(b64(d.index[1])) : new Uint16Array(b64(d.index[1])), 1));',
       '    return g;',
       '  };',
     );
   }
   out.push(...matLines.map((l) => `  ${l}`), ...sceneLines.map((l) => l.split('\n').map((x) => `  ${x}`).join('\n')), `  return ${rootId};`, '};');
-  if (dataLines.length) out.push('', '// Vertex data that matched no three.js primitive (base64, float32).', 'const data = {', ...dataLines, '};');
+  if (dataLines.length) out.push('', '// Vertex data that matched no three.js primitive (base64, float32; bone indices uint16).', 'const data = {', ...dataLines, '};');
   if (inlineLines.length) out.push('', '// Embedded textures (original encoded bytes).', 'const TEXTURES = {', ...inlineLines, '};');
   return { code: out.join('\n') + '\n', textures: opts.inlineTextures ? [] : textures, summary, warnings };
 }

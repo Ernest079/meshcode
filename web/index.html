@@ -41,6 +41,9 @@
             <option value="forest">Procedural forest · seed, instancing</option>
             <option value="spaceship">Spaceship · extruded wings</option>
             <option value="dungeon">Dungeon kit · modular pieces</option>
+            <option value="adventurer">Adventurer · joint pivots, 3 clips</option>
+            <option value="skinned">Skinned character · bones, one mesh</option>
+            <option value="fireball">Fireball · VFX fly + impact</option>
           </optgroup>
           <optgroup label="2D">
             <option value="slime">Bouncy slime rig · vector clips</option>
@@ -49,6 +52,7 @@
             <option value="parallax">Parallax layers · scrolling bg</option>
             <option value="icons">Item icons · SVG</option>
             <option value="ui">Game UI kit · HTML/CSS</option>
+            <option value="vfx">Combat VFX · slash, hit, explosion</option>
           </optgroup>
         </select>
 
@@ -139,6 +143,10 @@
         <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="3D preview">
           <div class="flex h-8 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-2 text-xs text-muted dark:border-line-dark dark:bg-panel-dark">
             <span draggable="true" data-panel="preview" class="cursor-grab select-none" title="Drag onto a side to move the preview">⠿ Preview</span>
+            <div data-mode="3d" class="ml-auto flex items-center gap-1.5">
+              <label class="sr-only" for="clip-3d">Animation clip</label>
+              <select id="clip-3d" hidden class="field py-0.5 text-xs" title="Animation clip shown in the preview (Export GLB writes all of them)"></select>
+            </div>
             <div data-mode="2d" hidden class="ml-auto flex items-center gap-1.5">
               <label class="sr-only" for="clip-2d">Animation clip</label>
               <select id="clip-2d" hidden class="field py-0.5 text-xs" title="Active animation clip"></select>

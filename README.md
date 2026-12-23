@@ -30,6 +30,7 @@ The project has two parts:
 - [x] 3.10. README demo GIF
 - [x] 3.11. Model ↔ code: click a part to select its code, cursor to outline parts
 - [x] 3.12. 3D animation from code (rigid parts → GLB keyframes)
+- [x] 3.13. Characters and VFX: multi-clip animation, skinned meshes, human and effect examples
 - [x] 4. Benchmark game in three variants (controlled + real-asset studies)
 - [ ] 5. Measurement harness (desktop done, Android pending)
 - [ ] 6. Analysis, charts, release + DOI -->
@@ -49,7 +50,7 @@ meshcode is an editor where a 3D model or a 2D image **is a small file of code**
 | **GLB → code** | **Import GLB** (or drop a `.glb` anywhere) turns a model into editable code, and checks that the code rebuilds the same model. |
 | **2D images from code** | Canvas, SVG or HTML/CSS → images, sprite sheets and animation clips. |
 | **Model ↔ code** | Click a part in the preview to select the code that made it; move the cursor in the code to outline the parts that block creates. |
-| **Animation** | An `animate` export moves parts over time; it is exported as a glTF animation. |
+| **Animation** | An `animate` export moves parts or bones over time, as one clip or several (idle, walk…); each is exported as a glTF animation. |
 | **Share** | A link that contains the code itself (compressed in the URL). No upload. |
 | **AI (optional)** | Generate or edit code from a description, with a local model (Ollama, LM Studio…) or your own API key. |
 
@@ -64,7 +65,7 @@ meshcode is an editor where a 3D model or a 2D image **is a small file of code**
 7. **Share** copies a link with your code inside it. On itch.io the link opens meshcode on its own page (itch.io does not pass a link's data on to the game); if the browser blocks copying there, the link appears in a box to copy by hand.
 8. Optional: **AI** opens a prompt bar; set the provider in **Settings** (see [AI](#ai-optional)).
 
-Layout: drag the **⠿ Code** or **⠿ Preview** title onto any side (or use the select), drag the divider to resize, and pick a light or dark theme. In 2D, the preview bar picks the animation clip, pauses it, switches between smooth and crisp (pixel art) filtering, and shows the whole sprite sheet. Your last code in each mode is kept in this browser.
+Layout: drag the **⠿ Code** or **⠿ Preview** title onto any side (or use the select), drag the divider to resize, and pick a light or dark theme. The preview bar picks the animation clip of a 3D model with several. In 2D, it picks the clip, pauses it, switches between smooth and crisp (pixel art) filtering, and shows the whole sprite sheet. Your last code in each mode is kept in this browser.
 
 A 3D model is an ES module whose default export receives `THREE` and returns any `Object3D`:
 
@@ -286,7 +287,19 @@ export const animate = (root, t) => {
 export default (THREE) => { /* … */ };
 ```
 
-Only node position/rotation/scale are animated (no skeletons, per-instance or material animation). The Godot/Unity scripts do not carry the animation: export GLB for that. Animations in an imported GLB are not turned into code yet.
+**Several clips** (a character's idle, walk, attack…): export `clips` instead of `duration`, and `animate` gets the clip name. Each clip becomes its own glTF animation; the preview bar picks which one plays. Every clip starts from the pose the factory built, and the first clip at t = 0 is the rest pose that GLB, Godot and Unity exports keep.
+
+```js
+export const clips = { idle: { duration: 2.4 }, walk: { duration: 1, fps: 30 } };
+export const animate = (root, t, clip) => {
+  const step = Math.sin(2 * Math.PI * t / clips.walk.duration);
+  if (clip === 'walk') root.getObjectByName('hip_L').rotation.x = -0.4 * step;
+};
+```
+
+**Characters** can be rigid parts on joint pivots (a `Group` per joint, see `adventurer.js`) or one skinned mesh: `THREE.SkinnedMesh` + `Bone`s + `Skeleton`, with `skinIndex`/`skinWeight` attributes (see `skinned-character.js`). Either way `animate` only rotates and moves nodes or bones.
+
+Limits, from glTF: only node and bone position/rotation/scale are animated: no per-instance, colour or opacity animation, and no camera-facing sprites. Effects work around that: a particle appears or vanishes by scaling (to `0.001`, not `0`, which some engines reject), changes colour by cross-scaling two layers, and is a soft texture on crossed quads so it reads as a volume from any side; see `fireball.js`. With several clips, whatever one clip moves is keyed in all of them, so engines that keep the last pose when switching clips (Godot) never leave a part behind. The Godot/Unity scripts do not carry animation or skinning (a skinned mesh comes out static, in its bind pose): export GLB for those, and both engines import it with its skeleton and clips. Animations in an imported GLB are not turned into code yet; skinned meshes are.
 
 ## 2D mode: images from code
 
@@ -318,6 +331,9 @@ Original 3D models in [`examples/3d/`](examples/3d/), each showing a technique (
 | `forest.js` | seeded PRNG (change `SEED`), rejection sampling, displaced ground, 265 instances in 5 draw calls |
 | `spaceship.js` | lathed fuselage, wings extruded from a 2D `Shape`, unlit engine glow (forward = −Z) |
 | `dungeon-kit.js` | modular pieces on a 2 m grid, arched doorway from a `Shape` with a hole, metre-scaled UVs |
+| `adventurer.js` | humanoid of rigid parts on named joint pivots (hips → spine → shoulder → elbow…), 3 clips: idle, walk cycle, wave |
+| `skinned-character.js` | one skinned mesh on a 17-bone skeleton: lathed body parts weighted along bone chains, a palette texture for one draw call, clips idle and walk |
+| `fireball.js` | game VFX the way engines build particles: ~200 soft sprites (six crossed quads each) with fire, smoke, glow and spark textures painted on canvases; a looping `fly` that sheds flame, smoke and embers, and an `impact` with flash, fire that cools into smoke, ground shockwave, sparks skidding on the floor, embers and cinders |
 
 Every example is checked in CI: valid GLB (Khronos validator), and `decompile` rebuilds it with silhouette IoU 1.0 and identical materials.
 
@@ -327,6 +343,7 @@ Every example is checked in CI: valid GLB (Khronos validator), and `decompile` r
 |---|---|
 | `bouncy-slime-rig.js` | vector rig with hierarchical pivots, volume-preserving squash & stretch, spring, 3 clips (idle, jump, happy) |
 | `adventurer-walk.js` | pixel art at 16×16, outline from the alpha channel, ×4 nearest-neighbour scale, 8-frame walk cycle sheet |
+| `combat-vfx.js` | effect sheets as clips: explosion (cooling gradient fireball, shockwave, embers), sword slash, hit spark, smoke; alpha fades only, so SVG matches PNG |
 | `cobblestone-texture.js` | seamless Voronoi stones (distances wrap around the edges), mortar, grain |
 | `parallax-layers.js` | 3 layers (sky, mountains, hills) as frames; periodic ridges so every layer scrolls seamlessly |
 | `item-icons.svg` | three icons sharing SVG gradients |
